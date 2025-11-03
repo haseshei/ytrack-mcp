@@ -1,0 +1,36 @@
+version: "3.9"
+
+services:
+  youtrack-mcp:
+    build: .
+    container_name: youtrack-mcp
+    restart: unless-stopped
+    environment:
+      - YT_BASE=${YT_BASE}
+      - YT_TOKEN=${YT_TOKEN}
+      - MCP_MODE=${MCP_MODE:-multi}
+      - HTTP_PORT=${HTTP_PORT:-3333}
+      - CORS_ORIGIN=${CORS_ORIGIN:-*}
+      - RESOURCE_REPO=/data/repo
+      - RESOURCE_DOCS=/data/docs
+    volumes:
+      # Create named volumes for repo & docs (will be created automatically)
+      - youtrack_mcp_repo:/data/repo
+      - youtrack_mcp_docs:/data/docs
+      # Uncomment and modify these lines to bind-mount actual directories:
+      # - /volume1/git/your-project:/data/repo:ro
+      # - /volume1/docs/your-docs:/data/docs:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${HTTP_PORT:-3333}:3333"
+    networks:
+      - youtrack_mcp_net
+
+networks:
+  youtrack_mcp_net:
+    driver: bridge
+
+volumes:
+  youtrack_mcp_repo:
+  youtrack_mcp_docs:

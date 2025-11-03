@@ -5,13 +5,16 @@ WORKDIR /app
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Install dependencies
-RUN npm ci --only=production
+# Install all dependencies (including dev dependencies for build)
+RUN npm ci
 
 # Copy source and build
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
+
+# Remove dev dependencies after build
+RUN npm prune --production
 
 # Create resource directories
 RUN mkdir -p /data/repo /data/docs

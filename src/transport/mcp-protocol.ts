@@ -143,11 +143,7 @@ export class MCPProtocolHandler {
       case 'tools/call':
         return this.handleToolsCall(params);
         
-      case 'resources/list':
-        return this.handleResourcesList(params);
-        
-      case 'resources/read':
-        return this.handleResourcesRead(params);
+
         
       case 'notifications/initialized':
         // This is a notification from the client that initialization is complete
@@ -183,8 +179,7 @@ export class MCPProtocolHandler {
       capabilities: {
         tools: {
           listChanged: true  // Enable tools/list_changed notifications
-        },
-        resources: {}
+        }
       },
       serverInfo: {
         name: "youtrack-mcp",
@@ -387,19 +382,30 @@ export class MCPProtocolHandler {
     }
     
     const [kind, relRaw] = uri.split("://");
-    if (kind !== "repo" && kind !== "docs") {
+    if (kind !== "repo" && kind !== "docs" && kind !== "ui") {
       throw new MCPError(
         `Unknown resource kind: ${kind}`,
         ErrorType.PARAMETER_ERROR,
         {
           code: "INVALID_RESOURCE_KIND",
-          details: { kind, validKinds: ["repo", "docs"] },
-          suggestions: ["Use 'repo://' or 'docs://' as the resource URI scheme"]
+          details: { kind, validKinds: ["repo", "docs", "ui"] },
+          suggestions: ["Use 'repo://', 'docs://', or 'ui://' as the resource URI scheme"]
         }
       );
     }
     
-    const content = readResource(kind as "repo" | "docs", relRaw);
+    let content: string;
+    if (kind === "ui") {
+      // Handle UI resource requests - return basic UI metadata
+      content = JSON.stringify({
+        name: "YouTrack MCP Server",
+        version: "1.0.0",
+        description: "MCP server for YouTrack integration",
+        capabilities: ["issues", "projects", "time_tracking", "comments"]
+      });
+    } else {
+      content = readResource(kind as "repo" | "docs", relRaw);
+    }
     
     return {
       contents: [{ 

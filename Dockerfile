@@ -21,7 +21,8 @@ RUN mkdir -p /data/repo /data/docs
 
 # Environment variables
 ENV NODE_ENV=production
-ENV MCP_MODE=multi
+ENV STDIO_ENABLED=false
+ENV HTTP_ENABLED=true
 ENV HTTP_PORT=3333
 
 # Expose port

@@ -357,12 +357,7 @@ export class ToolRegistry {
       "openai/widgetAccessible": false
     };
 
-    // Add output template for specific tools
-    if (tool.name === 'searchIssues' || tool.name === 'getIssue') {
-      metadata["openai/outputTemplate"] = "ui://widget/issue-list.html";
-    } else if (tool.name === 'listProjects' || tool.name === 'getProject') {
-      metadata["openai/outputTemplate"] = "ui://widget/project-info.html";
-    }
+    // Output templates removed - not using resources capability
 
     return metadata;
   }

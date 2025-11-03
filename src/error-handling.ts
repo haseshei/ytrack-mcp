@@ -157,26 +157,38 @@ export class ParameterValidator {
       const constraint = constraints[paramName];
       if (!constraint) continue;
 
-      // Type validation
-      if (constraint.type && typeof value !== constraint.type) {
-        throw new MCPError(
-          `Parameter '${paramName}' must be of type ${constraint.type}, got ${typeof value}`,
-          ErrorType.PARAMETER_ERROR,
-          {
-            code: "INVALID_PARAMETER_TYPE",
-            details: { 
-              parameter: paramName, 
-              expected: constraint.type, 
-              actual: typeof value,
-              value 
-            },
-            suggestions: [
-              `Convert '${paramName}' to ${constraint.type}`,
-              `Check the parameter format in the tool documentation`
-            ],
-            toolName
-          }
-        );
+      // Type validation with proper array handling
+      if (constraint.type) {
+        let actualType: string = typeof value;
+        let isValidType = false;
+        
+        if (constraint.type === 'array') {
+          isValidType = Array.isArray(value);
+          actualType = Array.isArray(value) ? 'array' : typeof value;
+        } else {
+          isValidType = typeof value === constraint.type;
+        }
+        
+        if (!isValidType) {
+          throw new MCPError(
+            `Parameter '${paramName}' must be of type ${constraint.type}, got ${actualType}`,
+            ErrorType.PARAMETER_ERROR,
+            {
+              code: "INVALID_PARAMETER_TYPE",
+              details: { 
+                parameter: paramName, 
+                expected: constraint.type, 
+                actual: actualType,
+                value 
+              },
+              suggestions: [
+                `Convert '${paramName}' to ${constraint.type}`,
+                `Check the parameter format in the tool documentation`
+              ],
+              toolName
+            }
+          );
+        }
       }
 
       // Range validation for numbers

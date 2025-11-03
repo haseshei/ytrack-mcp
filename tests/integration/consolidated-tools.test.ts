@@ -457,11 +457,259 @@ describe('Consolidated Tools Integration Tests', () => {
     });
   });
 
+  describe('Enhanced manageIssues Tool', () => {
+    it('should provide manageIssues with action-based operations', async () => {
+      const toolsListRequest = {
+        jsonrpc: "2.0" as const,
+        id: 22,
+        method: "tools/list",
+        params: {}
+      };
+
+      const response = await protocolHandler.handleMessage(toolsListRequest);
+      const tools = response.result.tools;
+      
+      const manageIssuesTool = tools.find((tool: any) => tool.name === 'manageIssues');
+      expect(manageIssuesTool).toBeDefined();
+      
+      // Verify action-based parameters
+      const inputSchema = manageIssuesTool.inputSchema;
+      expect(inputSchema.properties.action).toBeDefined();
+      expect(inputSchema.properties.action.enum).toContain('create');
+      expect(inputSchema.properties.action.enum).toContain('createHierarchy');
+      expect(inputSchema.properties.project).toBeDefined();
+      expect(inputSchema.properties.tasks).toBeDefined();
+    });
+
+    it('should handle single issue creation', async () => {
+      const createRequest = {
+        jsonrpc: "2.0" as const,
+        id: 23,
+        method: "tools/call",
+        params: {
+          name: "manageIssues",
+          arguments: {
+            action: "create",
+            project: "TEST",
+            summary: "Test issue creation",
+            description: "Testing single issue creation functionality",
+            type: "Task",
+            priority: "Normal"
+          }
+        }
+      };
+
+      const response = await protocolHandler.handleMessage(createRequest);
+      
+      expect(response.result).toBeDefined();
+      expect(response.result.content).toBeInstanceOf(Array);
+      expect(response.result.isError).toBe(false);
+    });
+
+    it('should handle bulk task hierarchy creation', async () => {
+      const hierarchyRequest = {
+        jsonrpc: "2.0" as const,
+        id: 24,
+        method: "tools/call",
+        params: {
+          name: "manageIssues",
+          arguments: {
+            action: "createHierarchy",
+            project: "TEST",
+            tasks: [
+              {
+                summary: "Epic: User Authentication",
+                type: "Epic",
+                priority: "High"
+              },
+              {
+                summary: "Implement login form",
+                type: "Story",
+                priority: "Normal",
+                parent: "Epic: User Authentication",
+                estimate: 8
+              },
+              {
+                summary: "Add password validation",
+                type: "Task",
+                priority: "Normal",
+                parent: "Implement login form",
+                estimate: 4
+              }
+            ]
+          }
+        }
+      };
+
+      const response = await protocolHandler.handleMessage(hierarchyRequest);
+      
+      expect(response.result).toBeDefined();
+      expect(response.result.content).toBeInstanceOf(Array);
+      expect(response.result.isError).toBe(false);
+    });
+
+    it('should validate task hierarchy parameters', async () => {
+      const invalidHierarchyRequest = {
+        jsonrpc: "2.0" as const,
+        id: 25,
+        method: "tools/call",
+        params: {
+          name: "manageIssues",
+          arguments: {
+            action: "createHierarchy",
+            project: "TEST",
+            tasks: [
+              {
+                summary: "Invalid task",
+                type: "InvalidType", // Invalid type
+                parent: "NonexistentParent" // Invalid parent reference
+              }
+            ]
+          }
+        }
+      };
+
+      const response = await protocolHandler.handleMessage(invalidHierarchyRequest);
+      
+      expect(response.error).toBeDefined();
+      expect(response.error.code).toBe(-32602); // Invalid params
+    });
+
+    it('should handle task dependencies', async () => {
+      const dependencyRequest = {
+        jsonrpc: "2.0" as const,
+        id: 26,
+        method: "tools/call",
+        params: {
+          name: "manageIssues",
+          arguments: {
+            action: "createHierarchy",
+            project: "TEST",
+            tasks: [
+              {
+                summary: "Setup database",
+                type: "Task",
+                priority: "High"
+              },
+              {
+                summary: "Create user model",
+                type: "Task",
+                priority: "Normal",
+                dependencies: ["Setup database"]
+              },
+              {
+                summary: "Implement authentication",
+                type: "Story",
+                priority: "Normal",
+                dependencies: ["Create user model"]
+              }
+            ]
+          }
+        }
+      };
+
+      const response = await protocolHandler.handleMessage(dependencyRequest);
+      
+      expect(response.result).toBeDefined();
+      expect(response.result.content).toBeInstanceOf(Array);
+      expect(response.result.isError).toBe(false);
+    });
+  });
+
+  describe('Consolidated manageComments Tool', () => {
+    it('should provide manageComments with action-based operations', async () => {
+      const toolsListRequest = {
+        jsonrpc: "2.0" as const,
+        id: 27,
+        method: "tools/list",
+        params: {}
+      };
+
+      const response = await protocolHandler.handleMessage(toolsListRequest);
+      const tools = response.result.tools;
+      
+      const manageCommentsTool = tools.find((tool: any) => tool.name === 'manageComments');
+      expect(manageCommentsTool).toBeDefined();
+      
+      // Verify action-based parameters
+      const inputSchema = manageCommentsTool.inputSchema;
+      expect(inputSchema.properties.action).toBeDefined();
+      expect(inputSchema.properties.action.enum).toContain('get');
+      expect(inputSchema.properties.action.enum).toContain('add');
+      expect(inputSchema.properties.issueId).toBeDefined();
+      expect(inputSchema.properties.text).toBeDefined();
+    });
+
+    it('should handle get comments action', async () => {
+      const getCommentsRequest = {
+        jsonrpc: "2.0" as const,
+        id: 28,
+        method: "tools/call",
+        params: {
+          name: "manageComments",
+          arguments: {
+            action: "get",
+            issueId: "TEST-1"
+          }
+        }
+      };
+
+      const response = await protocolHandler.handleMessage(getCommentsRequest);
+      
+      expect(response.result).toBeDefined();
+      expect(response.result.content).toBeInstanceOf(Array);
+      expect(response.result.isError).toBe(false);
+    });
+
+    it('should handle add comment action', async () => {
+      const addCommentRequest = {
+        jsonrpc: "2.0" as const,
+        id: 29,
+        method: "tools/call",
+        params: {
+          name: "manageComments",
+          arguments: {
+            action: "add",
+            issueId: "TEST-1",
+            text: "This is a test comment"
+          }
+        }
+      };
+
+      const response = await protocolHandler.handleMessage(addCommentRequest);
+      
+      expect(response.result).toBeDefined();
+      expect(response.result.content).toBeInstanceOf(Array);
+      expect(response.result.isError).toBe(false);
+    });
+
+    it('should validate required parameters for add action', async () => {
+      const invalidAddRequest = {
+        jsonrpc: "2.0" as const,
+        id: 30,
+        method: "tools/call",
+        params: {
+          name: "manageComments",
+          arguments: {
+            action: "add",
+            issueId: "TEST-1"
+            // Missing required 'text' parameter
+          }
+        }
+      };
+
+      const response = await protocolHandler.handleMessage(invalidAddRequest);
+      
+      expect(response.error).toBeDefined();
+      expect(response.error.code).toBe(-32602); // Invalid params
+    });
+  });
+
   describe('Original Capabilities Preservation', () => {
     it('should maintain all core YouTrack operations', async () => {
       const toolsListRequest = {
         jsonrpc: "2.0" as const,
-        id: 22,
+        id: 31,
         method: "tools/list",
         params: {}
       };
@@ -472,19 +720,17 @@ describe('Consolidated Tools Integration Tests', () => {
       // Core issue operations
       expect(toolNames).toContain('searchIssues');
       expect(toolNames).toContain('getIssue');
-      expect(toolNames).toContain('createIssue');
+      expect(toolNames).toContain('manageIssues'); // Enhanced version
       expect(toolNames).toContain('updateIssue');
 
       // Project operations
-      expect(toolNames).toContain('listProjects');
-      expect(toolNames).toContain('getProject');
+      expect(toolNames).toContain('manageProjects'); // Consolidated version
 
       // Workflow operations
       expect(toolNames).toContain('changeIssueState');
 
       // Communication operations
-      expect(toolNames).toContain('getComments');
-      expect(toolNames).toContain('addComment');
+      expect(toolNames).toContain('manageComments'); // Consolidated version
 
       // Time tracking operations
       expect(toolNames).toContain('manageWorkItems');

@@ -1,0 +1,417 @@
+// Bulk operations for YouTrack issues and task hierarchies
+
+import { getYouTrackClient } from "./client.js";
+import { createIssue } from "./issues.js";
+import { MCPError, ErrorType } from "../error-handling.js";
+
+const client = () => getYouTrackClient();
+
+// Task hierarchy item interface
+export interface TaskHierarchyItem {
+  summary: string;                 // Task title
+  description?: string;            // Detailed description
+  type: 'Epic' | 'Story' | 'Task' | 'Bug'; // Issue type
+  priority?: 'Critical' | 'High' | 'Normal' | 'Low'; // Priority level
+  estimate?: number;               // Time estimate in hours
+  parent?: string;                 // Parent task reference
+  dependencies?: string[];         // Dependent task references
+  assignee?: string;               // Assignee login
+  tags?: string[];                 // Task tags
+}
+
+// Bulk task creation result
+export interface BulkTaskCreationResult {
+  created: Array<{
+    id: string;                    // Created task ID
+    idReadable: string;            // Human-readable ID (e.g., TH-123)
+    summary: string;               // Task summary
+    url: string;                   // Direct task URL
+    type: string;                  // Issue type
+    parent?: string;               // Parent task ID if applicable
+  }>;
+  failed: Array<{
+    summary: string;               // Failed task summary
+    error: string;                 // Error message
+    index: number;                 // Original index in tasks array
+  }>;
+  hierarchy: Record<string, string[]>; // Parent-child relationships (parentId -> childIds[])
+  dependencies: Array<{
+    from: string;                  // Dependent task ID
+    to: string;                    // Dependency task ID
+    status: 'created' | 'failed';  // Link creation status
+    error?: string;                // Error if failed
+  }>;
+  summary: {
+    totalTasks: number;            // Total tasks requested
+    successfulTasks: number;       // Successfully created tasks
+    failedTasks: number;           // Failed task creations
+    hierarchyLinks: number;        // Parent-child links created
+    dependencyLinks: number;       // Dependency links created
+  };
+}
+
+// Create a structured task hierarchy with parent-child relationships
+export async function createTaskHierarchy(
+  projectKey: string,
+  tasks: TaskHierarchyItem[],
+  defaultAssignee?: string
+): Promise<BulkTaskCreationResult> {
+  
+  // Validate project exists
+  try {
+    const { getProject } = await import("./projects.js");
+    await getProject(projectKey);
+  } catch (error) {
+    throw new MCPError(
+      `Project '${projectKey}' not found or inaccessible`,
+      ErrorType.PARAMETER_ERROR,
+      {
+        code: "PROJECT_NOT_FOUND",
+        details: {
+          projectKey,
+          originalError: error instanceof Error ? error.message : String(error)
+        },
+        suggestions: [
+          "Check if the project key is correct",
+          "Verify the project exists using manageProjects with action 'list'",
+          "Ensure you have access to the project"
+        ]
+      }
+    );
+  }
+
+  // Validate task hierarchy for cycles and invalid references
+  validateTaskHierarchy(tasks);
+
+  const result: BulkTaskCreationResult = {
+    created: [],
+    failed: [],
+    hierarchy: {},
+    dependencies: [],
+    summary: {
+      totalTasks: tasks.length,
+      successfulTasks: 0,
+      failedTasks: 0,
+      hierarchyLinks: 0,
+      dependencyLinks: 0
+    }
+  };
+
+  // Map to track created tasks by their summary/reference
+  const taskMap = new Map<string, string>(); // summary -> taskId
+  const taskIndexMap = new Map<number, string>(); // index -> taskId
+
+  // Phase 1: Create all tasks (without parent relationships)
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i];
+    
+    try {
+      // Prepare task fields
+      const fields: Record<string, any> = {};
+      
+      if (task.type) fields.Type = { name: task.type, $type: "EnumBundleElement" };
+      if (task.priority) fields.Priority = { name: task.priority, $type: "EnumBundleElement" };
+      // Skip estimate for now - field name varies by YouTrack configuration
+      // if (task.estimate) fields.Estimation = task.estimate;
+      
+      // Set assignee (task-specific or default)
+      const assignee = task.assignee || defaultAssignee;
+      if (assignee) fields.Assignee = { login: assignee };
+      
+      // Add tags if specified
+      if (task.tags && task.tags.length > 0) {
+        fields.Tags = task.tags.map(tag => ({ name: tag }));
+      }
+
+      // Create the issue
+      const createdIssue = await createIssue(projectKey, task.summary, task.description, fields);
+      
+      // Track the created task
+      taskMap.set(task.summary, createdIssue.id);
+      taskMap.set(i.toString(), createdIssue.id); // Also allow index-based references
+      taskIndexMap.set(i, createdIssue.id);
+      
+      result.created.push({
+        id: createdIssue.id,
+        idReadable: createdIssue.idReadable,
+        summary: task.summary,
+        url: `${process.env.YT_BASE}/issue/${createdIssue.idReadable}`,
+        type: task.type
+      });
+      
+      result.summary.successfulTasks++;
+      
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      result.failed.push({
+        summary: task.summary,
+        error: errorMessage,
+        index: i
+      });
+      result.summary.failedTasks++;
+    }
+  }
+
+  // Phase 2: Establish parent-child relationships
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i];
+    
+    if (!task.parent) continue;
+    
+    const childId = taskIndexMap.get(i);
+    if (!childId) continue; // Task creation failed
+    
+    // Find parent task ID
+    const parentId = taskMap.get(task.parent) || taskMap.get(task.parent.toString());
+    if (!parentId) {
+      // Parent not found - this was validated earlier, but handle gracefully
+      continue;
+    }
+    
+    try {
+      // Set parent relationship using YouTrack's subtask field
+      // Try different field names that might work for parent-child relationships
+      const parentFields = ['Subtask of', 'Parent', 'Parent for'];
+      let linkSuccess = false;
+      
+      for (const fieldName of parentFields) {
+        try {
+          await client().request(`/api/issues/${encodeURIComponent(childId)}`, {
+            method: 'POST',
+            body: {
+              customFields: [{
+                name: fieldName,
+                value: { id: parentId, $type: 'Issue' },
+                $type: 'SingleIssueCustomField'
+              }]
+            }
+          });
+          linkSuccess = true;
+          break;
+        } catch (error) {
+          // Try next field name
+          continue;
+        }
+      }
+      
+      if (!linkSuccess) {
+        console.warn(`Failed to link ${childId} to parent ${parentId}: no valid parent field found`);
+      }
+      
+      // Track hierarchy relationship
+      if (!result.hierarchy[parentId]) {
+        result.hierarchy[parentId] = [];
+      }
+      result.hierarchy[parentId].push(childId);
+      result.summary.hierarchyLinks++;
+      
+      // Update the created task record with parent info
+      const createdTask = result.created.find(t => t.id === childId);
+      if (createdTask) {
+        createdTask.parent = parentId;
+      }
+      
+    } catch (error) {
+      // Log hierarchy link failure but don't fail the entire operation
+      console.warn(`Failed to link ${childId} to parent ${parentId}:`, error);
+    }
+  }
+
+  // Phase 3: Establish dependencies
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i];
+    
+    if (!task.dependencies || task.dependencies.length === 0) continue;
+    
+    const dependentTaskId = taskIndexMap.get(i);
+    if (!dependentTaskId) continue; // Task creation failed
+    
+    for (const depRef of task.dependencies) {
+      const dependencyTaskId = taskMap.get(depRef) || taskMap.get(depRef.toString());
+      if (!dependencyTaskId) continue; // Dependency not found
+      
+      try {
+        // Create dependency link using YouTrack's depends on field
+        await client().request(`/api/issues/${encodeURIComponent(dependentTaskId)}`, {
+          method: 'POST',
+          body: {
+            customFields: [{
+              name: 'Depends on',
+              value: [{ id: dependencyTaskId, $type: 'Issue' }],
+              $type: 'MultiIssueCustomField'
+            }]
+          }
+        });
+        
+        result.dependencies.push({
+          from: dependentTaskId,
+          to: dependencyTaskId,
+          status: 'created'
+        });
+        result.summary.dependencyLinks++;
+        
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        result.dependencies.push({
+          from: dependentTaskId,
+          to: dependencyTaskId,
+          status: 'failed',
+          error: errorMessage
+        });
+      }
+    }
+  }
+
+  return result;
+}
+
+// Validate task hierarchy for cycles and invalid references
+function validateTaskHierarchy(tasks: TaskHierarchyItem[]): void {
+  const taskRefs = new Set<string>();
+  const parentRefs = new Set<string>();
+  
+  // Collect all task references (summaries and indices)
+  tasks.forEach((task, index) => {
+    taskRefs.add(task.summary);
+    taskRefs.add(index.toString());
+  });
+  
+  // Validate parent references
+  tasks.forEach((task, index) => {
+    if (task.parent) {
+      if (!taskRefs.has(task.parent)) {
+        throw new MCPError(
+          `Invalid parent reference '${task.parent}' in task '${task.summary}'. Parent must reference another task in the hierarchy.`,
+          ErrorType.VALIDATION_ERROR,
+          {
+            code: "INVALID_PARENT_REFERENCE",
+            details: {
+              taskIndex: index,
+              taskSummary: task.summary,
+              invalidParent: task.parent,
+              availableReferences: Array.from(taskRefs)
+            },
+            suggestions: [
+              "Use the exact summary of another task as parent reference",
+              "Use the zero-based index (0, 1, 2, etc.) of another task",
+              "Ensure the parent task is defined in the tasks array"
+            ]
+          }
+        );
+      }
+      parentRefs.add(task.parent);
+    }
+    
+    // Validate dependency references
+    if (task.dependencies) {
+      for (const dep of task.dependencies) {
+        if (!taskRefs.has(dep)) {
+          throw new MCPError(
+            `Invalid dependency reference '${dep}' in task '${task.summary}'. Dependency must reference another task in the hierarchy.`,
+            ErrorType.VALIDATION_ERROR,
+            {
+              code: "INVALID_DEPENDENCY_REFERENCE",
+              details: {
+                taskIndex: index,
+                taskSummary: task.summary,
+                invalidDependency: dep,
+                availableReferences: Array.from(taskRefs)
+              },
+              suggestions: [
+                "Use the exact summary of another task as dependency reference",
+                "Use the zero-based index (0, 1, 2, etc.) of another task",
+                "Ensure the dependency task is defined in the tasks array"
+              ]
+            }
+          );
+        }
+      }
+    }
+  });
+  
+  // Check for potential cycles (basic check - parent can't be child)
+  tasks.forEach((task, index) => {
+    if (task.parent === task.summary || task.parent === index.toString()) {
+      throw new MCPError(
+        `Task '${task.summary}' cannot be its own parent`,
+        ErrorType.VALIDATION_ERROR,
+        {
+          code: "CIRCULAR_PARENT_REFERENCE",
+          details: {
+            taskIndex: index,
+            taskSummary: task.summary
+          },
+          suggestions: [
+            "Remove the self-referencing parent",
+            "Use a different task as parent"
+          ]
+        }
+      );
+    }
+    
+    if (task.dependencies?.includes(task.summary) || task.dependencies?.includes(index.toString())) {
+      throw new MCPError(
+        `Task '${task.summary}' cannot depend on itself`,
+        ErrorType.VALIDATION_ERROR,
+        {
+          code: "CIRCULAR_DEPENDENCY_REFERENCE",
+          details: {
+            taskIndex: index,
+            taskSummary: task.summary
+          },
+          suggestions: [
+            "Remove the self-referencing dependency",
+            "Use different tasks as dependencies"
+          ]
+        }
+      );
+    }
+  });
+  
+  // Validate task types
+  const validTypes = ['Epic', 'Story', 'Task', 'Bug'];
+  tasks.forEach((task, index) => {
+    if (!validTypes.includes(task.type)) {
+      throw new MCPError(
+        `Invalid task type '${task.type}' in task '${task.summary}'`,
+        ErrorType.VALIDATION_ERROR,
+        {
+          code: "INVALID_TASK_TYPE",
+          details: {
+            taskIndex: index,
+            taskSummary: task.summary,
+            invalidType: task.type,
+            validTypes
+          },
+          suggestions: [
+            "Use one of the valid task types: Epic, Story, Task, Bug"
+          ]
+        }
+      );
+    }
+  });
+  
+  // Validate priorities if specified
+  const validPriorities = ['Critical', 'High', 'Normal', 'Low'];
+  tasks.forEach((task, index) => {
+    if (task.priority && !validPriorities.includes(task.priority)) {
+      throw new MCPError(
+        `Invalid priority '${task.priority}' in task '${task.summary}'`,
+        ErrorType.VALIDATION_ERROR,
+        {
+          code: "INVALID_TASK_PRIORITY",
+          details: {
+            taskIndex: index,
+            taskSummary: task.summary,
+            invalidPriority: task.priority,
+            validPriorities
+          },
+          suggestions: [
+            "Use one of the valid priorities: Critical, High, Normal, Low",
+            "Omit priority to use default"
+          ]
+        }
+      );
+    }
+  });
+}

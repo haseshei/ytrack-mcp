@@ -13,6 +13,7 @@ export * as Projects from "./projects.js";
 export * as Users from "./users.js";
 export * as TimeTracking from "./time-tracking.js";
 export * as Attachments from "./attachments.js";
+export * as BulkOperations from "./bulk-operations.js";
 
 // Re-export client for convenience
 export { getYouTrackClient } from "./client.js";

@@ -45,7 +45,7 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
       expect(response.jsonrpc).toBe("2.0");
       expect(response.id).toBe(2);
       expect(response.result?.tools).toBeInstanceOf(Array);
-      expect(response.result.tools).toHaveLength(12); // Consolidated tools
+      expect(response.result.tools).toHaveLength(11); // Consolidated tools
     });
 
     it('should validate tool descriptors', async () => {
@@ -126,8 +126,8 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
         id: 6,
         method: "tools/call",
         params: {
-          name: "listProjects",
-          arguments: {}
+          name: "manageProjects",
+          arguments: { action: "list" }
         }
       };
 
@@ -168,7 +168,7 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
   });
 
   describe('Consolidated Tools Validation', () => {
-    it('should have exactly 12 consolidated tools', async () => {
+    it('should have exactly 11 consolidated tools', async () => {
       const toolsListRequest = {
         jsonrpc: "2.0" as const,
         id: 8,
@@ -181,7 +181,7 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
 
       const expectedTools = [
         'searchIssues', 'getIssue', 'createIssue', 'updateIssue',
-        'listProjects', 'getProject', 'changeIssueState', 'manageWorkItems',
+        'manageProjects', 'changeIssueState', 'manageWorkItems',
         'getComments', 'addComment', 'getAttachments', 'getCurrentUser'
       ];
 
@@ -259,8 +259,8 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
         id: 12,
         method: "tools/call",
         params: {
-          name: "listProjects",
-          arguments: {}
+          name: "manageProjects",
+          arguments: { action: "list" }
         }
       };
 

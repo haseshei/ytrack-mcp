@@ -258,10 +258,14 @@ export class YouTrackClient {
         };
       }
       if (value && value.name) {
+        // Use the provided $type or determine based on field name
+        const valueType = value.$type || this.getFieldValueType(name);
+        const fieldType = this.getFieldType(name, valueType);
+        
         return { 
           name, 
-          value: { name: value.name, $type: "StateBundleElement" },
-          $type: "StateIssueCustomField"
+          value: { name: value.name, $type: valueType },
+          $type: fieldType
         };
       }
       if (value && value.login) {
@@ -273,6 +277,34 @@ export class YouTrackClient {
       }
       return { name, value, $type: "SimpleIssueCustomField" };
     });
+  }
+
+  // Determine the correct value type for a field
+  private getFieldValueType(fieldName: string): string {
+    // Common field mappings
+    const fieldTypeMap: Record<string, string> = {
+      'Type': 'EnumBundleElement',
+      'Priority': 'EnumBundleElement', 
+      'State': 'StateBundleElement',
+      'Assignee': 'User',
+      'Estimation': 'PeriodValue'
+    };
+    
+    return fieldTypeMap[fieldName] || 'EnumBundleElement';
+  }
+
+  // Determine the correct field type based on value type
+  private getFieldType(fieldName: string, valueType: string): string {
+    if (valueType === 'User') {
+      return 'SingleUserIssueCustomField';
+    }
+    if (valueType === 'StateBundleElement') {
+      return 'StateIssueCustomField';
+    }
+    if (valueType === 'EnumBundleElement') {
+      return 'SingleEnumIssueCustomField';
+    }
+    return 'SimpleIssueCustomField';
   }
 
   // Transform response data with computed fields

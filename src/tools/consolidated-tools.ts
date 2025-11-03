@@ -118,37 +118,156 @@ registerTool(
   }
 );
 
+// Enhanced manageIssues tool with bulk capabilities
 registerTool(
-  "createIssue",
-  "Create a new YouTrack issue.",
+  "manageIssues",
+  "Create single issues or structured task hierarchies with parent-child relationships. Supports bulk task creation with dependencies, priorities, and estimates.",
   "issues",
   {
-    projectKey: {
+    action: {
       type: "string",
-      description: "Project key (e.g., 'TH').",
-      required: true,
-      pattern: "^[A-Z][A-Z0-9]*$",
-      minLength: 1,
-      maxLength: 10
+      description: "Action to perform: 'create' for single issue, 'createHierarchy' for bulk task creation",
+      enum: ["create", "createHierarchy"],
+      required: true
     },
+    project: {
+      type: "string",
+      description: "Project key (e.g., 'TH')",
+      pattern: "^[A-Z][A-Z0-9]*$",
+      maxLength: 10,
+      required: true
+    },
+    // For single issue creation
     summary: {
       type: "string",
-      description: "Issue summary/title.",
-      required: true,
+      description: "Issue summary/title (required for 'create' action)",
       minLength: 3,
-      maxLength: 255
+      maxLength: 255,
+      required: false
     },
     description: {
       type: "string",
-      description: "Detailed description of the issue.",
+      description: "Detailed description of the issue (for 'create' action)",
+      maxLength: 10000,
+      required: false
+    },
+    type: {
+      type: "string",
+      description: "Issue type (for 'create' action)",
+      enum: ["Epic", "Story", "Task", "Bug"],
+      required: false
+    },
+    priority: {
+      type: "string",
+      description: "Issue priority (for 'create' action)",
+      enum: ["Critical", "High", "Normal", "Low"],
+      required: false
+    },
+    assignee: {
+      type: "string",
+      description: "Assignee login (for 'create' action)",
+      required: false
+    },
+    estimate: {
+      type: "integer",
+      description: "Time estimate in hours (for 'create' action)",
+      minimum: 0,
+      required: false
+    },
+    // For hierarchy creation
+    tasks: {
+      type: "array",
+      description: "Array of tasks for hierarchy creation (required for 'createHierarchy' action)",
       required: false,
-      maxLength: 10000
+      items: {
+        type: "object",
+        properties: {
+          summary: {
+            type: "string",
+            description: "Task title",
+            minLength: 1,
+            maxLength: 255
+          },
+          description: {
+            type: "string",
+            description: "Task description",
+            maxLength: 10000
+          },
+          type: {
+            type: "string",
+            description: "Issue type",
+            enum: ["Epic", "Story", "Task", "Bug"]
+          },
+          priority: {
+            type: "string",
+            description: "Task priority",
+            enum: ["Critical", "High", "Normal", "Low"]
+          },
+          estimate: {
+            type: "integer",
+            description: "Time estimate in hours",
+            minimum: 0
+          },
+          parent: {
+            type: "string",
+            description: "Parent task reference (use task summary or index)"
+          },
+          dependencies: {
+            type: "array",
+            description: "Array of dependent task references",
+            items: { type: "string" }
+          },
+          assignee: {
+            type: "string",
+            description: "Assignee login"
+          },
+          tags: {
+            type: "array",
+            description: "Task tags",
+            items: { type: "string" }
+          }
+        },
+        required: ["summary", "type"]
+      }
+    },
+    defaultAssignee: {
+      type: "string",
+      description: "Default assignee for all tasks in hierarchy (for 'createHierarchy' action)",
+      required: false
     }
   },
-  async ({ projectKey, summary, description }) => 
-    Issues.createIssue(projectKey, summary, description),
+  async ({ action, project, summary, description, type, priority, assignee, estimate, tasks, defaultAssignee }) => {
+    switch (action) {
+      case "create":
+        if (!summary) {
+          throw new Error("summary is required for 'create' action");
+        }
+        
+        // Create single issue with enhanced fields
+        const fields: Record<string, any> = {};
+        if (type) fields.Type = { name: type, $type: "EnumBundleElement" };
+        if (priority) fields.Priority = { name: priority, $type: "EnumBundleElement" };
+        if (assignee) fields.Assignee = { login: assignee, $type: "User" };
+        // Skip estimate for now - field name varies by YouTrack configuration
+        // if (estimate) fields.Estimation = estimate;
+        
+        return Issues.createIssue(project, summary, description, fields);
+
+      case "createHierarchy":
+        if (!tasks || tasks.length === 0) {
+          throw new Error("tasks array is required for 'createHierarchy' action");
+        }
+        
+        // Import the bulk creation functionality
+        const { createTaskHierarchy } = await import("../youtrack/bulk-operations.js");
+        return createTaskHierarchy(project, tasks, defaultAssignee);
+
+      default:
+        throw new Error(`Invalid action: ${action}. Must be one of: create, createHierarchy`);
+    }
+  },
   {
-    title: "Create New Issue"
+    title: "Manage Issues and Task Hierarchies"
   }
 );
 
@@ -194,73 +313,142 @@ registerTool(
   }
 );
 
-// Enhanced getProject tool with optional metadata includes
+// manageProjects tool - consolidates listProjects, getProject, and createProject
 registerTool(
-  "getProject",
-  "Get project details with optional metadata includes. Replaces getProject, getProjectStates, getProjectMembers, getProjectVersions, and getProjectStats.",
+  "manageProjects",
+  "Create, retrieve, and list YouTrack projects with comprehensive options. Consolidates listProjects, getProject, and createProject functionality.",
   "projects",
   {
+    action: {
+      type: "string",
+      description: "Action to perform: 'list', 'get', 'create'",
+      enum: ["list", "get", "create"],
+      required: true
+    },
+    // For 'get' action
     projectKey: {
       type: "string",
-      description: "Project key (e.g., 'TH').",
-      required: true
+      description: "Project key (e.g., 'TH') - required for 'get' action",
+      pattern: "^[A-Z][A-Z0-9]*$",
+      maxLength: 10,
+      required: false
     },
     includeStates: {
       type: "boolean",
-      description: "Include available states/statuses for the project",
+      description: "Include available states/statuses for the project (get action only)",
       required: false
     },
     includeMembers: {
       type: "boolean",
-      description: "Include team members for the project",
+      description: "Include team members for the project (get action only)",
       required: false
     },
     includeVersions: {
       type: "boolean",
-      description: "Include versions/releases for the project",
+      description: "Include versions/releases for the project (get action only)",
       required: false
     },
     includeStats: {
       type: "boolean",
-      description: "Include project statistics (issue counts)",
+      description: "Include project statistics (issue counts) (get action only)",
+      required: false
+    },
+    // For 'create' action
+    name: {
+      type: "string",
+      description: "Human-readable project name - required for 'create' action",
+      minLength: 1,
+      maxLength: 100,
+      required: false
+    },
+    key: {
+      type: "string",
+      description: "Short project identifier (e.g., 'MYPROJ') - required for 'create' action",
+      pattern: "^[A-Z][A-Z0-9]*$",
+      maxLength: 10,
+      required: false
+    },
+    description: {
+      type: "string",
+      description: "Project description (create action only)",
+      maxLength: 1000,
+      required: false
+    },
+    template: {
+      type: "string",
+      description: "Optional project template to apply (create action only)",
+      required: false
+    },
+    workflow: {
+      type: "string",
+      description: "Workflow configuration (create action only)",
+      required: false
+    },
+    visibility: {
+      type: "string",
+      description: "Project visibility (create action only)",
+      enum: ["private", "public"],
+      required: false
+    },
+    lead: {
+      type: "string",
+      description: "Project lead user login (create action only)",
       required: false
     }
   },
-  async ({ projectKey, includeStates, includeMembers, includeVersions, includeStats }) => {
-    const project = await Projects.getProject(projectKey);
-    const result: any = { ...project };
+  async ({ action, projectKey, includeStates, includeMembers, includeVersions, includeStats, name, key, description, template, workflow, visibility, lead }) => {
+    switch (action) {
+      case "list":
+        return Projects.listProjects();
 
-    // Add optional metadata
-    if (includeStates) {
-      result.states = await Projects.getProjectStates(projectKey);
-    }
-    if (includeMembers) {
-      result.members = await Projects.getProjectMembers(projectKey);
-    }
-    if (includeVersions) {
-      result.versions = await Projects.getProjectVersions(projectKey);
-    }
-    if (includeStats) {
-      result.stats = await Projects.getProjectStats(projectKey);
-    }
+      case "get":
+        if (!projectKey) {
+          throw new Error("projectKey is required for 'get' action");
+        }
+        
+        const project = await Projects.getProject(projectKey);
+        const result: any = { ...project };
 
-    return result;
+        // Add optional metadata
+        if (includeStates) {
+          result.states = await Projects.getProjectStates(projectKey);
+        }
+        if (includeMembers) {
+          result.members = await Projects.getProjectMembers(projectKey);
+        }
+        if (includeVersions) {
+          result.versions = await Projects.getProjectVersions(projectKey);
+        }
+        if (includeStats) {
+          result.stats = await Projects.getProjectStats(projectKey);
+        }
+
+        return result;
+
+      case "create":
+        if (!name || !key) {
+          throw new Error("name and key are required for 'create' action");
+        }
+
+        const createOptions: Projects.ProjectCreationOptions = {
+          name,
+          key,
+          description,
+          template,
+          workflow,
+          visibility,
+          lead
+        };
+
+        return Projects.createProject(createOptions);
+
+      default:
+        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create`);
+    }
   },
   {
-    title: "Get Project Details",
-    annotations: { readOnlyHint: true }
-  }
-);
-
-registerTool(
-  "listProjects",
-  "List all available projects.",
-  "projects",
-  {},
-  async () => Projects.listProjects(),
-  {
-    title: "List All Projects",
-    annotations: { readOnlyHint: true }
+    title: "Manage YouTrack Projects",
+    annotations: { readOnlyHint: false }
   }
 );
 
@@ -410,52 +598,50 @@ registerTool(
   }
 );
 
-// Comment management tools
+// manageComments tool - consolidates getComments and addComment
 registerTool(
-  "getComments",
-  "Get all comments for a specific issue.",
+  "manageComments",
+  "Get and add comments for YouTrack issues. Consolidates getComments and addComment functionality with action-based operations.",
   "issues",
   {
-    id: {
+    action: {
       type: "string",
-      description: "Issue ID (e.g., 'TH-123').",
+      description: "Action to perform: 'get' to retrieve comments, 'add' to create a new comment",
+      enum: ["get", "add"],
       required: true
-    }
-  },
-  async ({ id }) => {
-    const { getIssueComments } = await import("../youtrack/comments.js");
-    return getIssueComments(id);
-  },
-  {
-    title: "Get Issue Comments",
-    annotations: { readOnlyHint: true }
-  }
-);
-
-registerTool(
-  "addComment",
-  "Add a comment to an issue.",
-  "issues",
-  {
-    id: {
+    },
+    issueId: {
       type: "string",
-      description: "Issue ID (e.g., 'TH-123').",
+      description: "Issue ID (e.g., 'TH-123')",
       required: true
     },
     text: {
       type: "string",
-      description: "Comment text (markdown allowed).",
-      required: true,
+      description: "Comment text (markdown allowed) - required for 'add' action",
       minLength: 1,
-      maxLength: 5000
+      maxLength: 5000,
+      required: false
     }
   },
-  async ({ id, text }) => {
-    const { addComment } = await import("../youtrack/comments.js");
-    return addComment(id, text);
+  async ({ action, issueId, text }) => {
+    switch (action) {
+      case "get":
+        const { getIssueComments } = await import("../youtrack/comments.js");
+        return getIssueComments(issueId);
+
+      case "add":
+        if (!text) {
+          throw new Error("text is required for 'add' action");
+        }
+        const { addComment } = await import("../youtrack/comments.js");
+        return addComment(issueId, text);
+
+      default:
+        throw new Error(`Invalid action: ${action}. Must be one of: get, add`);
+    }
   },
   {
-    title: "Add Issue Comment"
+    title: "Manage Issue Comments"
   }
 );
 

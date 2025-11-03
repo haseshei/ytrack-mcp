@@ -208,9 +208,9 @@ export class MCPProtocolHandler {
     
     const toolEntries = Object.values(this.toolSchemas);
     
-    // Verify tool count is exactly 12 (consolidated tools requirement)
-    if (toolEntries.length !== 12) {
-      this.log(LogLevel.WARN, `Expected exactly 12 tools, but found ${toolEntries.length}`, {
+    // Verify tool count is exactly 11 (consolidated tools requirement)
+    if (toolEntries.length !== 11) {
+      this.log(LogLevel.WARN, `Expected exactly 11 tools, but found ${toolEntries.length}`, {
         toolNames: toolEntries.map(t => t.name)
       });
     }

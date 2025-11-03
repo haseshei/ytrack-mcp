@@ -134,7 +134,7 @@ describe('HTTP Transport Basic Tests', () => {
       });
 
       const result = await response.json();
-      expect(result.result.tools).toHaveLength(12);
+      expect(result.result.tools).toHaveLength(11);
     });
 
     it('should handle notifications with 204 response', async () => {

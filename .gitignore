@@ -114,6 +114,10 @@ temp-*.js
 *.tar.gz
 *.rar
 
-# Kiro IDE files (keep specs and steering)
+# YouTrack API collections (may contain sensitive info)
+*YouTrack*.postman_collection.json
+
+# Kiro IDE files (keep specs but ignore steering with sensitive config)
 .kiro/logs/
 .kiro/cache/
+.kiro/steering/

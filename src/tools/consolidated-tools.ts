@@ -153,14 +153,13 @@ registerTool(
     },
     type: {
       type: "string",
-      description: "Issue type (for 'create' action)",
-      enum: ["Epic", "Story", "Task", "Bug"],
+      description: "Issue type (for 'create' action). Common types: Epic, Story, User Story, Task, Bug, Feature",
       required: false
     },
     priority: {
       type: "string",
       description: "Issue priority (for 'create' action)",
-      enum: ["Critical", "High", "Normal", "Low"],
+      enum: ["Show-stopper", "Critical", "Major", "Normal"],
       required: false
     },
     assignee: {
@@ -195,13 +194,12 @@ registerTool(
           },
           type: {
             type: "string",
-            description: "Issue type",
-            enum: ["Epic", "Story", "Task", "Bug"]
+            description: "Issue type. Common types: Epic, Story, User Story, Task, Bug, Feature"
           },
           priority: {
             type: "string",
             description: "Task priority",
-            enum: ["Critical", "High", "Normal", "Low"]
+            enum: ["Show-stopper", "Critical", "Major", "Normal"]
           },
           estimate: {
             type: "integer",
@@ -313,22 +311,22 @@ registerTool(
   }
 );
 
-// manageProjects tool - consolidates listProjects, getProject, and createProject
+// manageProjects tool - consolidates listProjects, getProject, and createProject with Agile template support
 registerTool(
   "manageProjects",
-  "Create, retrieve, and list YouTrack projects with comprehensive options. Consolidates listProjects, getProject, and createProject functionality.",
+  "Create, retrieve, and list YouTrack projects with Agile template support and capability assessment. Consolidates listProjects, getProject, and createProject functionality.",
   "projects",
   {
     action: {
       type: "string",
-      description: "Action to perform: 'list', 'get', 'create'",
-      enum: ["list", "get", "create"],
+      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities'",
+      enum: ["list", "get", "create", "assessCapabilities"],
       required: true
     },
-    // For 'get' action
+    // For 'get' and 'assessCapabilities' actions
     projectKey: {
       type: "string",
-      description: "Project key (e.g., 'TH') - required for 'get' action",
+      description: "Project key (e.g., 'TH') - required for 'get' and 'assessCapabilities' actions",
       pattern: "^[A-Z][A-Z0-9]*$",
       maxLength: 10,
       required: false
@@ -351,6 +349,11 @@ registerTool(
     includeStats: {
       type: "boolean",
       description: "Include project statistics (issue counts) (get action only)",
+      required: false
+    },
+    includeAgileConfig: {
+      type: "boolean",
+      description: "Include Agile configuration details (get action only)",
       required: false
     },
     // For 'create' action
@@ -376,7 +379,8 @@ registerTool(
     },
     template: {
       type: "string",
-      description: "Optional project template to apply (create action only)",
+      description: "Project template with Agile support: 'scrum', 'kanban', or 'basic' (create action only)",
+      enum: ["scrum", "kanban", "basic"],
       required: false
     },
     workflow: {
@@ -392,11 +396,17 @@ registerTool(
     },
     lead: {
       type: "string",
-      description: "Project lead user login (create action only)",
+      description: "Project lead user login - required for 'create' action",
+      required: false
+    },
+    createAgileBoard: {
+      type: "boolean",
+      description: "Whether to create Agile board automatically when using Scrum/Kanban templates (create action only, default: true)",
+      default: true,
       required: false
     }
   },
-  async ({ action, projectKey, includeStates, includeMembers, includeVersions, includeStats, name, key, description, template, workflow, visibility, lead }) => {
+  async ({ action, projectKey, includeStates, includeMembers, includeVersions, includeStats, includeAgileConfig, name, key, description, template, workflow, visibility, lead, createAgileBoard = true }) => {
     switch (action) {
       case "list":
         return Projects.listProjects();
@@ -422,12 +432,22 @@ registerTool(
         if (includeStats) {
           result.stats = await Projects.getProjectStats(projectKey);
         }
+        if (includeAgileConfig) {
+          result.agileCapabilities = await Projects.assessProjectCapabilities(projectKey);
+        }
 
         return result;
 
+      case "assessCapabilities":
+        if (!projectKey) {
+          throw new Error("projectKey is required for 'assessCapabilities' action");
+        }
+        
+        return Projects.assessProjectCapabilities(projectKey);
+
       case "create":
-        if (!name || !key) {
-          throw new Error("name and key are required for 'create' action");
+        if (!name || !key || !lead) {
+          throw new Error("name, key, and lead are required for 'create' action");
         }
 
         const createOptions: Projects.ProjectCreationOptions = {
@@ -437,17 +457,18 @@ registerTool(
           template,
           workflow,
           visibility,
-          lead
+          lead,
+          createAgileBoard
         };
 
         return Projects.createProject(createOptions);
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create`);
+        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, assessCapabilities`);
     }
   },
   {
-    title: "Manage YouTrack Projects",
+    title: "Manage YouTrack Projects with Agile Support",
     annotations: { readOnlyHint: false }
   }
 );

@@ -10,8 +10,8 @@ const client = () => getYouTrackClient();
 export interface TaskHierarchyItem {
   summary: string;                 // Task title
   description?: string;            // Detailed description
-  type: 'Epic' | 'Story' | 'Task' | 'Bug'; // Issue type
-  priority?: 'Critical' | 'High' | 'Normal' | 'Low'; // Priority level
+  type: string;                    // Issue type (flexible to support different YouTrack configurations)
+  priority?: 'Show-stopper' | 'Critical' | 'Major' | 'Normal'; // Priority level
   estimate?: number;               // Time estimate in hours
   parent?: string;                 // Parent task reference
   dependencies?: string[];         // Dependent task references
@@ -26,7 +26,7 @@ export interface BulkTaskCreationResult {
     idReadable: string;            // Human-readable ID (e.g., TH-123)
     summary: string;               // Task summary
     url: string;                   // Direct task URL
-    type: string;                  // Issue type
+    actualType: string;            // Actual issue type created (may differ from requested)
     parent?: string;               // Parent task ID if applicable
   }>;
   failed: Array<{
@@ -41,6 +41,16 @@ export interface BulkTaskCreationResult {
     status: 'created' | 'failed';  // Link creation status
     error?: string;                // Error if failed
   }>;
+  configurationIssues: {
+    missingIssueTypes: string[];   // Requested types not available in project
+    missingFields: string[];       // Required fields not configured
+    fallbacksApplied: Array<{      // Types that were converted to fallbacks
+      requested: string;
+      actual: string;
+      reason: string;
+    }>;
+  };
+  projectCapabilities: any;        // Project configuration details
   summary: {
     totalTasks: number;            // Total tasks requested
     successfulTasks: number;       // Successfully created tasks
@@ -57,10 +67,12 @@ export async function createTaskHierarchy(
   defaultAssignee?: string
 ): Promise<BulkTaskCreationResult> {
   
-  // Validate project exists
+  // Validate project exists and assess capabilities
+  let projectCapabilities;
   try {
-    const { getProject } = await import("./projects.js");
+    const { getProject, assessProjectCapabilities } = await import("./projects.js");
     await getProject(projectKey);
+    projectCapabilities = await assessProjectCapabilities(projectKey);
   } catch (error) {
     throw new MCPError(
       `Project '${projectKey}' not found or inaccessible`,
@@ -81,13 +93,19 @@ export async function createTaskHierarchy(
   }
 
   // Validate task hierarchy for cycles and invalid references
-  validateTaskHierarchy(tasks);
+  validateTaskHierarchy(tasks, projectCapabilities);
 
   const result: BulkTaskCreationResult = {
     created: [],
     failed: [],
     hierarchy: {},
     dependencies: [],
+    configurationIssues: {
+      missingIssueTypes: [],
+      missingFields: [],
+      fallbacksApplied: []
+    },
+    projectCapabilities,
     summary: {
       totalTasks: tasks.length,
       successfulTasks: 0,
@@ -106,13 +124,51 @@ export async function createTaskHierarchy(
     const task = tasks[i];
     
     try {
+      // Determine actual issue type to use (with smart mapping)
+      let actualType = task.type;
+      if (!projectCapabilities.availableIssueTypes.includes(task.type)) {
+        // Check for common type variations
+        const typeVariations: Record<string, string> = {
+          'Story': 'User Story',
+          'User Story': 'Story',
+          'Feature': 'Epic',
+          'Epic': 'Feature'
+        };
+        
+        const alternativeType = typeVariations[task.type];
+        if (alternativeType && projectCapabilities.availableIssueTypes.includes(alternativeType)) {
+          actualType = alternativeType;
+          result.configurationIssues.fallbacksApplied.push({
+            requested: task.type,
+            actual: actualType,
+            reason: `Mapped '${task.type}' to '${actualType}' (available in project)`
+          });
+        } else {
+          // Type not available, apply fallback
+          actualType = 'Task'; // Default fallback
+          result.configurationIssues.fallbacksApplied.push({
+            requested: task.type,
+            actual: actualType,
+            reason: `Issue type '${task.type}' not available in project. Available types: ${projectCapabilities.availableIssueTypes.join(', ')}`
+          });
+          
+          if (!result.configurationIssues.missingIssueTypes.includes(task.type)) {
+            result.configurationIssues.missingIssueTypes.push(task.type);
+          }
+        }
+      }
+      
       // Prepare task fields
       const fields: Record<string, any> = {};
       
-      if (task.type) fields.Type = { name: task.type, $type: "EnumBundleElement" };
+      if (actualType) fields.Type = { name: actualType, $type: "EnumBundleElement" };
       if (task.priority) fields.Priority = { name: task.priority, $type: "EnumBundleElement" };
-      // Skip estimate for now - field name varies by YouTrack configuration
-      // if (task.estimate) fields.Estimation = task.estimate;
+      
+      // Handle estimation fields dynamically
+      if (task.estimate && projectCapabilities.customFields.estimation.length > 0) {
+        const estimationField = projectCapabilities.customFields.estimation[0];
+        fields[estimationField] = task.estimate;
+      }
       
       // Set assignee (task-specific or default)
       const assignee = task.assignee || defaultAssignee;
@@ -123,7 +179,7 @@ export async function createTaskHierarchy(
         fields.Tags = task.tags.map(tag => ({ name: tag }));
       }
 
-      // Create the issue
+      // Create the issue (without parent relationship first)
       const createdIssue = await createIssue(projectKey, task.summary, task.description, fields);
       
       // Track the created task
@@ -136,7 +192,7 @@ export async function createTaskHierarchy(
         idReadable: createdIssue.idReadable,
         summary: task.summary,
         url: `${process.env.YT_BASE}/issue/${createdIssue.idReadable}`,
-        type: task.type
+        actualType: actualType
       });
       
       result.summary.successfulTasks++;
@@ -169,33 +225,51 @@ export async function createTaskHierarchy(
     }
     
     try {
-      // Set parent relationship using YouTrack's subtask field
-      // Try different field names that might work for parent-child relationships
-      const parentFields = ['Subtask of', 'Parent', 'Parent for'];
+      // Use YouTrack's commands API to create subtask relationships
       let linkSuccess = false;
       
-      for (const fieldName of parentFields) {
-        try {
-          await client().request(`/api/issues/${encodeURIComponent(childId)}`, {
+      try {
+        // Get the parent issue's readable ID for the command
+        const parentIssue = result.created.find(t => t.id === parentId);
+        const childIssue = result.created.find(t => t.id === childId);
+        
+        if (parentIssue && childIssue) {
+          // Use commands API to create subtask relationship
+          await client().request('/api/commands', {
             method: 'POST',
             body: {
-              customFields: [{
-                name: fieldName,
-                value: { id: parentId, $type: 'Issue' },
-                $type: 'SingleIssueCustomField'
-              }]
+              query: `subtask of ${parentIssue.idReadable}`,
+              issues: [{ idReadable: childIssue.idReadable }]
             }
           });
           linkSuccess = true;
-          break;
-        } catch (error) {
-          // Try next field name
-          continue;
+          console.log(`✅ Created subtask link: ${childIssue.idReadable} is subtask of ${parentIssue.idReadable}`);
+        }
+      } catch (linkError) {
+        console.warn(`Failed to create subtask link: ${linkError instanceof Error ? linkError.message : String(linkError)}`);
+        
+        // Fallback: Try using issue links API (older method)
+        try {
+          await client().request(`/api/issues/${encodeURIComponent(parentId)}/links`, {
+            method: 'POST',
+            body: {
+              linkType: { name: 'Subtask' },
+              issues: [{ id: childId }]
+            }
+          });
+          linkSuccess = true;
+          console.log(`✅ Created subtask link via links API: ${childId} is subtask of ${parentId}`);
+        } catch (fallbackError) {
+          console.warn(`Fallback link creation also failed: ${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
         }
       }
       
       if (!linkSuccess) {
-        console.warn(`Failed to link ${childId} to parent ${parentId}: no valid parent field found`);
+        // Track that we couldn't create the relationship
+        if (!result.configurationIssues.missingFields.includes('parent-child relationships')) {
+          result.configurationIssues.missingFields.push('parent-child relationships');
+        }
+        console.warn(`Could not establish parent-child relationship between ${childId} and ${parentId}`);
       }
       
       // Track hierarchy relationship
@@ -231,25 +305,59 @@ export async function createTaskHierarchy(
       if (!dependencyTaskId) continue; // Dependency not found
       
       try {
-        // Create dependency link using YouTrack's depends on field
-        await client().request(`/api/issues/${encodeURIComponent(dependentTaskId)}`, {
-          method: 'POST',
-          body: {
-            customFields: [{
-              name: 'Depends on',
-              value: [{ id: dependencyTaskId, $type: 'Issue' }],
-              $type: 'MultiIssueCustomField'
-            }]
+        // Use project-specific dependency fields
+        const availableDependencyFields = projectCapabilities.customFields.dependencies;
+        let dependencySuccess = false;
+        
+        if (availableDependencyFields.length === 0) {
+          // No dependency fields configured
+          if (!result.configurationIssues.missingFields.includes('dependency relationships')) {
+            result.configurationIssues.missingFields.push('dependency relationships');
           }
-        });
-        
-        result.dependencies.push({
-          from: dependentTaskId,
-          to: dependencyTaskId,
-          status: 'created'
-        });
-        result.summary.dependencyLinks++;
-        
+          result.dependencies.push({
+            from: dependentTaskId,
+            to: dependencyTaskId,
+            status: 'failed',
+            error: 'No dependency fields configured in project'
+          });
+        } else {
+          // Try available dependency fields
+          for (const fieldName of availableDependencyFields) {
+            try {
+              await client().request(`/api/issues/${encodeURIComponent(dependentTaskId)}`, {
+                method: 'POST',
+                body: {
+                  customFields: [{
+                    name: fieldName,
+                    value: [{ id: dependencyTaskId, $type: 'Issue' }],
+                    $type: 'MultiIssueCustomField'
+                  }]
+                }
+              });
+              dependencySuccess = true;
+              break;
+            } catch (error) {
+              // Try next field name
+              continue;
+            }
+          }
+          
+          if (dependencySuccess) {
+            result.dependencies.push({
+              from: dependentTaskId,
+              to: dependencyTaskId,
+              status: 'created'
+            });
+            result.summary.dependencyLinks++;
+          } else {
+            result.dependencies.push({
+              from: dependentTaskId,
+              to: dependencyTaskId,
+              status: 'failed',
+              error: `Failed to create dependency using available fields: ${availableDependencyFields.join(', ')}`
+            });
+          }
+        }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         result.dependencies.push({
@@ -266,7 +374,7 @@ export async function createTaskHierarchy(
 }
 
 // Validate task hierarchy for cycles and invalid references
-function validateTaskHierarchy(tasks: TaskHierarchyItem[]): void {
+function validateTaskHierarchy(tasks: TaskHierarchyItem[], projectCapabilities: any): void {
   const taskRefs = new Set<string>();
   const parentRefs = new Set<string>();
   
@@ -368,31 +476,45 @@ function validateTaskHierarchy(tasks: TaskHierarchyItem[]): void {
     }
   });
   
-  // Validate task types
-  const validTypes = ['Epic', 'Story', 'Task', 'Bug'];
+  // Validate task types against project capabilities
+  const availableTypes = projectCapabilities.availableIssueTypes;
   tasks.forEach((task, index) => {
-    if (!validTypes.includes(task.type)) {
-      throw new MCPError(
-        `Invalid task type '${task.type}' in task '${task.summary}'`,
-        ErrorType.VALIDATION_ERROR,
-        {
-          code: "INVALID_TASK_TYPE",
-          details: {
-            taskIndex: index,
-            taskSummary: task.summary,
-            invalidType: task.type,
-            validTypes
-          },
-          suggestions: [
-            "Use one of the valid task types: Epic, Story, Task, Bug"
-          ]
-        }
-      );
+    if (!availableTypes.includes(task.type)) {
+      // Check if it's a common variation (e.g., "Story" vs "User Story")
+      const typeVariations: Record<string, string[]> = {
+        'Story': ['User Story'],
+        'User Story': ['Story'],
+        'Feature': ['Epic'],
+        'Epic': ['Feature']
+      };
+      
+      const variations = typeVariations[task.type] || [];
+      const matchingType = variations.find((variation: string) => availableTypes.includes(variation));
+      
+      if (!matchingType) {
+        throw new MCPError(
+          `Invalid task type '${task.type}' in task '${task.summary}'`,
+          ErrorType.VALIDATION_ERROR,
+          {
+            code: "INVALID_TASK_TYPE",
+            details: {
+              taskIndex: index,
+              taskSummary: task.summary,
+              invalidType: task.type,
+              availableTypes
+            },
+            suggestions: [
+              `Use one of the available task types: ${availableTypes.join(', ')}`,
+              "Check project capabilities using manageProjects with assessCapabilities action"
+            ]
+          }
+        );
+      }
     }
   });
   
   // Validate priorities if specified
-  const validPriorities = ['Critical', 'High', 'Normal', 'Low'];
+  const validPriorities = ['Show-stopper', 'Critical', 'Major', 'Normal'];
   tasks.forEach((task, index) => {
     if (task.priority && !validPriorities.includes(task.priority)) {
       throw new MCPError(
@@ -407,7 +529,7 @@ function validateTaskHierarchy(tasks: TaskHierarchyItem[]): void {
             validPriorities
           },
           suggestions: [
-            "Use one of the valid priorities: Critical, High, Normal, Low",
+            "Use one of the valid priorities: Show-stopper, Critical, Major, Normal",
             "Omit priority to use default"
           ]
         }

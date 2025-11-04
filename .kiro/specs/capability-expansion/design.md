@@ -72,10 +72,11 @@ interface ProjectCreationOptions {
   name: string;                    // Human-readable project name
   key: string;                     // Short project identifier (e.g., "MYPROJ")
   description?: string;            // Project description
-  template?: string;               // Optional project template
+  template?: 'scrum' | 'kanban' | 'basic'; // Project template with Agile support
   workflow?: string;               // Workflow configuration
   visibility?: 'private' | 'public'; // Project visibility
-  lead?: string;                   // Project lead user
+  lead: string;                    // Project lead user (required by YouTrack)
+  createAgileBoard?: boolean;      // Whether to create Agile board automatically
 }
 
 interface ProjectCreationResult {
@@ -83,6 +84,13 @@ interface ProjectCreationResult {
   key: string;                     // Project key
   url: string;                     // Direct project URL
   status: 'created' | 'exists';    // Creation status
+  agileConfiguration: {
+    isAgileEnabled: boolean;       // Whether Agile features are available
+    availableIssueTypes: string[]; // Available issue types (Epic, Story, Task, Bug)
+    hasParentChildFields: boolean; // Whether parent-child relationships are configured
+    hasDependencyFields: boolean;  // Whether dependency fields are available
+    boardUrl?: string;             // Agile board URL if created
+  };
   initialTasks?: string[];         // IDs of any initial tasks created
 }
 ```
@@ -107,6 +115,32 @@ interface ArticleCreationResult {
 }
 ```
 
+### Project Capability Assessment Interface
+
+```typescript
+interface ProjectCapabilities {
+  projectKey: string;              // Project identifier
+  isAgileEnabled: boolean;         // Whether Agile features are configured
+  availableIssueTypes: string[];   // Available issue types in project
+  customFields: {
+    parentChild: string[];         // Available parent-child field names
+    dependencies: string[];        // Available dependency field names
+    estimation: string[];          // Available estimation field names
+  };
+  workflows: {
+    states: string[];              // Available workflow states
+    transitions: Record<string, string[]>; // Available state transitions
+  };
+  agileBoards: Array<{
+    id: string;                    // Board ID
+    name: string;                  // Board name
+    type: 'scrum' | 'kanban';      // Board type
+    url: string;                   // Board URL
+  }>;
+  recommendations?: string[];      // Configuration recommendations if Agile not fully set up
+}
+```
+
 ### Task Hierarchy Interface
 
 ```typescript
@@ -126,6 +160,8 @@ interface BulkTaskCreationOptions {
   tasks: TaskHierarchyItem[];      // Task hierarchy to create
   assignee?: string;               // Default assignee
   milestone?: string;              // Associated milestone
+  validateAgileConfig?: boolean;   // Whether to validate Agile configuration first (default: true)
+  fallbackToBasicTasks?: boolean;  // Whether to create basic Tasks if Agile types unavailable (default: true)
 }
 
 interface BulkTaskCreationResult {
@@ -133,12 +169,23 @@ interface BulkTaskCreationResult {
     id: string;                    // Created task ID
     summary: string;               // Task summary
     url: string;                   // Direct task URL
+    actualType: string;            // Actual issue type created (may differ from requested)
   }>;
   failed: Array<{
     summary: string;               // Failed task summary
     error: string;                 // Error message
   }>;
-  hierarchy: Record<string, string[]>; // Parent-child relationships
+  hierarchy: Record<string, string[]>; // Parent-child relationships created
+  configurationIssues: {
+    missingIssueTypes: string[];   // Requested types not available in project
+    missingFields: string[];       // Required fields not configured
+    fallbacksApplied: Array<{      // Types that were converted to fallbacks
+      requested: string;
+      actual: string;
+      reason: string;
+    }>;
+  };
+  projectCapabilities: ProjectCapabilities; // Project configuration details
 }
 ```
 
@@ -222,28 +269,31 @@ interface MilestoneProgress {
 {
   name: "manageProjects",
   title: "Manage YouTrack Projects",
-  description: "Create, retrieve, and list YouTrack projects with comprehensive options",
+  description: "Create, retrieve, and list YouTrack projects with Agile template support and capability assessment",
   inputSchema: {
     type: "object",
     properties: {
       action: { 
         type: "string", 
-        enum: ["list", "get", "create"],
+        enum: ["list", "get", "create", "assessCapabilities"],
         required: true
       },
-      // For 'get' action
+      // For 'get' and 'assessCapabilities' actions
       projectKey: { type: "string" },
       includeStates: { type: "boolean" },
       includeMembers: { type: "boolean" },
       includeVersions: { type: "boolean" },
       includeStats: { type: "boolean" },
+      includeAgileConfig: { type: "boolean" },
       // For 'create' action
       name: { type: "string", minLength: 1, maxLength: 100 },
       key: { type: "string", pattern: "^[A-Z][A-Z0-9]*$", maxLength: 10 },
       description: { type: "string", maxLength: 1000 },
-      template: { type: "string" },
+      template: { type: "string", enum: ["scrum", "kanban", "basic"] },
+      lead: { type: "string", required: true }, // Required by YouTrack
       workflow: { type: "string" },
-      visibility: { type: "string", enum: ["private", "public"] }
+      visibility: { type: "string", enum: ["private", "public"] },
+      createAgileBoard: { type: "boolean", default: true }
     },
     required: ["action"]
   }

@@ -23,10 +23,23 @@ export interface YouTrackIssue {
     name?: string;
   };
   customFields?: CustomField[];
+  links?: IssueLink[];
   assignee?: User;
   state?: string;
   isOverdue?: boolean;
   timeSpent?: number;
+}
+
+export interface IssueLink {
+  direction: 'OUTWARD' | 'INWARD' | 'BOTH';
+  linkType: {
+    name: string;
+  };
+  issues: Array<{
+    id: string;
+    idReadable: string;
+    summary: string;
+  }>;
 }
 
 export interface CustomField {

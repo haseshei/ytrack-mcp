@@ -27,11 +27,11 @@ The YouTrack MCP server currently provides 12 consolidated tools covering core f
 
 #### Acceptance Criteria
 
-1. THE MCP_Server SHALL provide project creation functionality with customizable project settings
-2. WHEN creating a project, THE MCP_Server SHALL support setting project name, key, description, and initial configuration
-3. THE MCP_Server SHALL allow specification of project templates and workflow configurations during creation
-4. THE MCP_Server SHALL return the created project details including access URLs and initial setup status
-5. THE MCP_Server SHALL validate project keys and names to ensure YouTrack compliance
+1. THE MCP_Server SHALL provide project creation functionality with customizable project settings including required leader field
+2. WHEN creating a project, THE MCP_Server SHALL support setting project name, key, description, leader, and Agile template configuration
+3. THE MCP_Server SHALL allow specification of project templates (Scrum, Kanban, basic) and automatic Agile board creation during project setup
+4. THE MCP_Server SHALL return the created project details including access URLs, Agile configuration status, and available issue types
+5. THE MCP_Server SHALL validate project keys, names, and leader assignments to ensure YouTrack compliance
 
 ### Requirement 2
 
@@ -39,11 +39,11 @@ The YouTrack MCP server currently provides 12 consolidated tools covering core f
 
 #### Acceptance Criteria
 
-1. THE MCP_Server SHALL provide bulk task creation functionality for project task hierarchies
-2. WHEN creating task breakdowns, THE MCP_Server SHALL support parent-child task relationships and dependencies
-3. THE MCP_Server SHALL allow setting task priorities, estimates, and initial assignments during bulk creation
-4. THE MCP_Server SHALL support creating tasks with different types (Epic, Story, Task, Bug) in a single operation
-5. THE MCP_Server SHALL return detailed results showing created task IDs and any creation failures
+1. THE MCP_Server SHALL provide bulk task creation functionality with automatic project Agile configuration validation
+2. WHEN creating task breakdowns, THE MCP_Server SHALL validate available issue types and custom fields before attempting hierarchy creation
+3. THE MCP_Server SHALL support parent-child task relationships and dependencies only when project has required Agile configuration
+4. THE MCP_Server SHALL gracefully degrade to basic Task creation when Epic/Story types are not configured in the target project
+5. THE MCP_Server SHALL return detailed results showing created task IDs, hierarchy relationships, and configuration-related limitations
 
 ### Requirement 3
 
@@ -130,6 +130,18 @@ The YouTrack MCP server currently provides 12 consolidated tools covering core f
 5. THE MCP_Server SHALL support conditional triggers based on task properties and project context
 
 ### Requirement 10
+
+**User Story:** As a developer working with LLMs across different YouTrack configurations, I want automatic detection of project capabilities, so that I can use appropriate features without manual configuration checking.
+
+#### Acceptance Criteria
+
+1. THE MCP_Server SHALL provide project capability assessment functionality to detect Agile configuration status
+2. WHEN assessing projects, THE MCP_Server SHALL validate available issue types, custom fields, and workflow configurations
+3. THE MCP_Server SHALL provide clear feedback about missing Agile setup requirements for Epic/Story functionality
+4. THE MCP_Server SHALL recommend specific configuration steps when Agile features are requested but not available
+5. THE MCP_Server SHALL cache project capability information to avoid repeated API calls during bulk operations
+
+### Requirement 11
 
 **User Story:** As a developer reflecting on project outcomes, I want to analyze project patterns and success metrics, so that I can improve future LLM-driven project planning.
 

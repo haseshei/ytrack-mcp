@@ -237,7 +237,7 @@ export class YouTrackClient {
   // Standardized field selection for different entity types
   getStandardFields(entityType: 'issue' | 'project' | 'user' | 'comment' | 'workItem' | 'attachment'): string {
     const fieldMaps = {
-      issue: 'id,idReadable,summary,description,updated,created,project(shortName,name),customFields(name,value(name,login,fullName,text))',
+      issue: 'id,idReadable,summary,description,updated,created,project(shortName,name),customFields(name,value(name,login,fullName,text)),links(direction,linkType(name),issues(id,idReadable,summary))',
       project: 'id,shortName,name,description',
       user: 'login,fullName,email',
       comment: 'id,text,author(login,fullName),created,updated',

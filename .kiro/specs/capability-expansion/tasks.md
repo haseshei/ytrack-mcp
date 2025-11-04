@@ -17,60 +17,121 @@
   - Implement estimate and assignment handling during bulk creation
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5_
 
-- [ ] 3. Consolidate comment operations into manageComments tool
-  - Merge existing getComments and addComment functionality
-  - Implement action-based routing (get, add)
-  - Maintain backward compatibility with existing comment operations
-  - Add comment validation and formatting support
-  - Ensure MCP response format compliance
-  - _Requirements: 2.1, 2.2_
+- [x] 3. Enhance manageProjects tool with Agile template support
+  - Fix manageProjects tool to require leader field during project creation
+  - Add support for applying Scrum/Kanban templates during project creation
+  - Implement project template detection and validation
+  - Add template parameter to project creation (scrum, kanban, basic)
+  - Create project configuration validation to check for Agile setup
+  - Add helper functions to detect available issue types in existing projects
+  - Implement automatic Agile board creation when using Scrum/Kanban templates
+  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 5.1, 5.2_
 
-- [ ] 4. Implement manageKnowledgeBase tool for article lifecycle
-  - Create YouTrack Knowledge Base API integration
-  - Implement article creation with markdown content support
-  - Add article linking to projects and tasks
-  - Implement article search and retrieval functionality
-  - Add article versioning and update capabilities
-  - Create article tagging and categorization system
+- [ ] 4. Implement YouTrack Agile configuration validation and setup
+  - Create project configuration detection API integration
+  - Implement issue type validation (Epic, Story, Task, Bug availability check)
+  - Add custom field detection for parent-child relationships ('Subtask of', 'Parent for')
+  - Create dependency field validation ('Depends on' field availability)
+  - Implement Agile workflow state validation for project compatibility
+  - Add project capability assessment (basic vs agile-enabled projects)
+  - Create configuration recommendation system for missing Agile setup
+  - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 5.1, 5.2, 5.3_
+
+- [ ] 5. Fix bulk operations with Agile-aware field mapping
+  - Update bulk operations to validate project Agile configuration before creation
+  - Implement dynamic field mapping based on available custom fields
+  - Add graceful fallbacks when Epic/Story types aren't configured
+  - Create intelligent parent-child relationship handling with field detection
+  - Implement dependency linking with field availability checks
+  - Add clear error messages for missing Agile configuration
+  - Fix MCP response formatting to properly indicate success/failure status
+  - Update bulk operations to work with both basic and Agile-configured projects
+  - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5_
+
+- [ ] 6. Consolidate comment operations into manageComments tool
+  - Merge existing getComments and addComment functionality into single action-based tool
+  - Implement action-based routing (get, add) with parameter validation
+  - Maintain backward compatibility with existing comment operations and response formats
+  - Add comment validation (length limits, markdown support, mention detection)
+  - Add comment formatting support for rich text and code blocks
+  - Ensure MCP response format compliance with structured content arrays
+  - Add comment threading support for nested discussions
+  - Implement comment search and filtering capabilities
+  - _Requirements: 2.1, 2.2, 3.2, 3.3_
+
+- [ ] 7. Implement manageKnowledgeBase tool for article lifecycle
+  - Create YouTrack Knowledge Base API integration with authentication handling
+  - Implement article creation with full markdown content support and syntax validation
+  - Add article linking to projects and tasks with bidirectional relationship tracking
+  - Implement comprehensive article search with full-text indexing and tag filtering
+  - Add article versioning system with diff tracking and rollback capabilities
+  - Create article tagging and categorization system with hierarchical organization
+  - Implement article templates for common document types (specs, designs, requirements, meeting notes)
+  - Add collaborative editing support with conflict resolution
+  - Create article export functionality (PDF, HTML, markdown)
+  - Implement article access control and permission management
+  - Add article analytics (views, edits, collaboration metrics)
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.3, 4.4, 4.5_
 
-- [ ] 5. Implement manageTemplates tool for reusable patterns
-  - Create project template creation from existing projects
-  - Implement task template system for common patterns
-  - Add template application with variable substitution
-  - Create template sharing and versioning functionality
-  - Add template validation and compatibility checking
-  - Implement template usage analytics and effectiveness tracking
+- [ ] 8. Implement manageTemplates tool for reusable patterns
+  - Create project template creation from existing successful projects with configuration extraction
+  - Implement task template system for common development patterns (feature development, bug fixes, releases)
+  - Add template application with intelligent variable substitution and validation
+  - Create template sharing system with community repository and rating system
+  - Add template versioning with upgrade paths and compatibility checking
+  - Implement template validation against YouTrack configuration requirements
+  - Add template usage analytics and effectiveness tracking with success metrics
+  - Create template recommendation engine based on project characteristics
+  - Implement template customization wizard for guided setup
+  - Add template inheritance and composition for complex scenarios
+  - Create template marketplace integration for sharing across organizations
   - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [ ] 6. Implement linkArtifacts tool for development integration
-  - Create artifact linking system for projects and tasks
-  - Support multiple artifact types (git, build, deployment, documentation, design)
-  - Add artifact status tracking and validation
-  - Implement URL accessibility checking and format validation
-  - Create artifact metadata management
-  - Add bulk artifact linking capabilities
+- [ ] 9. Implement linkArtifacts tool for development integration
+  - Create comprehensive artifact linking system for projects and tasks with relationship management
+  - Support multiple artifact types (git repositories, CI/CD pipelines, deployment environments, documentation sites, design files, test reports)
+  - Add real-time artifact status tracking with health monitoring and validation
+  - Implement intelligent URL accessibility checking with retry logic and format validation
+  - Create rich artifact metadata management with tags, descriptions, and ownership tracking
+  - Add bulk artifact linking capabilities with batch validation and rollback support
+  - Implement artifact synchronization with external systems (GitHub, GitLab, Jenkins, AWS, etc.)
+  - Create artifact dependency mapping and impact analysis
+  - Add artifact lifecycle management (creation, updates, deprecation, archival)
+  - Implement artifact search and discovery with filtering and categorization
+  - Create artifact integration webhooks for automated linking based on events
   - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
 
-- [ ] 7. Implement manageProjectTracking tool for milestones and analytics
-  - Create milestone creation and management functionality
-  - Implement milestone progress tracking and completion calculations
-  - Add project analytics for completion rates and estimation accuracy
-  - Create pattern analysis for successful project structures
-  - Implement bottleneck identification and improvement recommendations
-  - Add milestone dependency management and critical path analysis
-  - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 10.1, 10.2, 10.3, 10.4, 10.5_
+- [ ] 10. Implement manageProjectTracking tool for milestones and analytics
+  - Create comprehensive milestone creation and management with smart scheduling
+  - Implement real-time milestone progress tracking with automated completion calculations
+  - Add advanced project analytics for completion rates, estimation accuracy, and velocity tracking
+  - Create intelligent pattern analysis for successful project structures with machine learning insights
+  - Implement proactive bottleneck identification with automated improvement recommendations
+  - Add milestone dependency management with critical path analysis and risk assessment
+  - Create predictive analytics for project completion forecasting
+  - Implement team performance analytics with workload balancing recommendations
+  - Add milestone reporting with customizable dashboards and stakeholder notifications
+  - Create milestone template system for recurring project types
+  - Implement milestone integration with external project management tools
+  - Add milestone-based resource allocation and capacity planning
+  - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 10.1, 10.2, 10.3, 10.4, 10.5, 11.1, 11.2, 11.3, 11.4, 11.5_
 
-- [ ] 8. Implement manageWebhooks tool for pipeline integration
-  - Create webhook configuration and management system
-  - Implement external integration triggers for task state changes
-  - Add conditional webhook firing based on task properties
-  - Create webhook testing and validation functionality
-  - Implement integration status tracking and error handling
-  - Add support for common development tool integrations
+- [ ] 11. Implement manageWebhooks tool for pipeline integration
+  - Create comprehensive webhook configuration and management system with GUI builder
+  - Implement intelligent external integration triggers for task state changes with event filtering
+  - Add advanced conditional webhook firing based on complex task properties and custom rules
+  - Create webhook testing and validation functionality with mock endpoints and debugging tools
+  - Implement robust integration status tracking with detailed error handling and retry mechanisms
+  - Add pre-built support for common development tool integrations (GitHub Actions, Jenkins, Slack, Teams, Jira, etc.)
+  - Create webhook template library for common integration patterns
+  - Implement webhook security with authentication, rate limiting, and payload encryption
+  - Add webhook analytics and monitoring with performance metrics and failure analysis
+  - Create webhook orchestration for complex multi-step workflows
+  - Implement webhook versioning and migration tools for configuration updates
+  - Add webhook marketplace for community-contributed integrations
   - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5_
 
-- [ ] 9. Update tool registry and consolidation
+- [ ] 12. Update tool registry and consolidation
   - Update src/tools/consolidated-tools.ts to include new strategic tools
   - Remove redundant tool registrations (listProjects, getProject, createIssue, getComments, addComment)
   - Update tool category registrations to reflect new structure
@@ -78,7 +139,7 @@
   - Verify tool count reduction from existing + new to exactly 15 tools
   - _Requirements: All requirements - tool availability_
 
-- [ ] 10. Implement comprehensive error handling and validation
+- [ ] 13. Implement comprehensive error handling and validation
   - Add MCP-compliant error response formatting for all new tools
   - Create structured error content for ChatGPT understanding
   - Implement parameter validation with clear error messages
@@ -87,7 +148,7 @@
   - Implement graceful handling of partial failures in bulk operations
   - _Requirements: All requirements - error handling aspects_
 
-- [ ] 11. Add MCP response format compliance for new tools
+- [ ] 14. Add MCP response format compliance for new tools
   - Ensure all new tools return proper MCP response format
   - Implement structured content optimization for ChatGPT
   - Add human-readable text summaries in content array
@@ -96,17 +157,22 @@
   - Ensure content array only contains valid MCP types
   - _Requirements: All requirements - MCP compliance aspects_
 
-- [ ] 12. Create integration tests for LLM-driven workflows
-  - Write end-to-end tests for complete project creation workflow
-  - Test knowledge base article creation and linking
-  - Test bulk task hierarchy creation with complex relationships
-  - Test template creation and application scenarios
-  - Test artifact linking and milestone tracking
-  - Test webhook integration and pipeline triggers
-  - Verify all tools work correctly with both stdio and HTTP transports
-  - _Requirements: All requirements - testing and validation_
+- [ ] 15. Create comprehensive integration tests for LLM-driven workflows
+  - Write end-to-end tests for complete project creation workflow including Agile template application
+  - Test knowledge base article creation, linking, versioning, and collaborative editing scenarios
+  - Test bulk task hierarchy creation with complex parent-child relationships and dependency chains
+  - Test template creation, customization, application, and sharing across different project types
+  - Test artifact linking with multiple external systems and real-time status synchronization
+  - Test milestone tracking with predictive analytics and bottleneck detection
+  - Test webhook integration with actual external services and complex pipeline triggers
+  - Verify all tools work correctly with both stdio and HTTP transports under load
+  - Create performance tests for bulk operations with large datasets (1000+ tasks, articles, artifacts)
+  - Test error handling and recovery scenarios for network failures and API limitations
+  - Create compatibility tests across different YouTrack versions and configurations
+  - Test LLM integration scenarios with ChatGPT and Kiro for realistic usage patterns
+  - _Requirements: All requirements - comprehensive testing and validation_
 
-- [ ] 13. Performance optimization and bulk operation handling
+- [ ] 16. Performance optimization and bulk operation handling
   - Optimize bulk task creation for large hierarchies (up to 100 items)
   - Implement efficient project template application
   - Add caching for frequently accessed project and template data
@@ -115,12 +181,17 @@
   - Add rate limiting and throttling for bulk operations
   - _Requirements: 2.5, 5.5, 8.5 - performance aspects_
 
-- [ ] 14. Update documentation and examples
-  - Document all 8 new strategic tools with comprehensive examples
-  - Create LLM-driven workflow guides for ChatGPT and Kiro
-  - Document action-based tool usage patterns
-  - Create examples of project creation, task breakdown, and knowledge base usage
-  - Document template system usage and best practices
-  - Create troubleshooting guide for common integration issues
-  - Document webhook configuration and pipeline integration examples
-  - _Requirements: All requirements - documentation aspects_
+- [ ] 17. Create comprehensive documentation and examples
+  - Document all 8 new strategic tools with comprehensive examples, use cases, and best practices
+  - Create detailed LLM-driven workflow guides for ChatGPT and Kiro with step-by-step tutorials
+  - Document action-based tool usage patterns with parameter reference and response schemas
+  - Create extensive examples of project creation, Agile configuration, task breakdown, and knowledge base usage
+  - Document template system usage with creation guides, customization examples, and sharing workflows
+  - Create comprehensive troubleshooting guide for YouTrack configuration, Agile setup, and integration issues
+  - Document webhook configuration with real-world pipeline integration examples and security best practices
+  - Create video tutorials and interactive demos for complex workflows
+  - Document API reference with OpenAPI specifications and SDK examples
+  - Create migration guides for existing YouTrack users adopting LLM-driven workflows
+  - Document performance optimization techniques and scaling considerations
+  - Create community contribution guidelines and developer onboarding materials
+  - _Requirements: All requirements - comprehensive documentation and user enablement_

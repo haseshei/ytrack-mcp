@@ -282,7 +282,7 @@ export class ParameterValidator {
   static validateYouTrackParams(params: any, toolName: string): void {
     // Issue ID format validation
     if (params.id && typeof params.id === 'string') {
-      if (!/^[A-Z]+-\d+$/.test(params.id)) {
+      if (!/^[A-Z][A-Z0-9]*-\d+$/.test(params.id)) {
         throw new MCPError(
           `Invalid issue ID format: '${params.id}'. Expected format: PROJECT-123`,
           ErrorType.PARAMETER_ERROR,

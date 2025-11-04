@@ -348,9 +348,8 @@ export async function assessProjectCapabilities(projectKey: string): Promise<Pro
   if (!hasEstimationFields) {
     recommendations.push("Add estimation fields (e.g., 'Story Points', 'Original estimation') for sprint planning");
   }
-  if (parentChildFields.length === 0) {
-    recommendations.push("Configure parent-child relationship fields (e.g., 'Subtask of', 'Parent for') for task hierarchies");
-  }
+  // Note: Parent-child relationships now use YouTrack's built-in Subtask link type via commands API
+  // No custom fields needed for hierarchy creation
   if (dependencyFields.length === 0) {
     recommendations.push("Add dependency fields (e.g., 'Depends on') for task relationships");
   }

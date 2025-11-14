@@ -6,6 +6,19 @@ import { YouTrackIssue } from "./types.js";
 
 const client = () => getYouTrackClient();
 
+// Standard YouTrack issue fields that go in the request body root, not in the customFields array
+const STANDARD_ISSUE_FIELDS = [
+  'summary',
+  'description',
+  'project',
+  'created',
+  'updated',
+  'resolved',
+  'reporter',
+  'updater',
+  'visibility'
+];
+
 // Core CRUD operations
 export async function searchIssues(query: string = ""): Promise<YouTrackIssue[]> {
   const fields = client().getStandardFields('issue');
@@ -40,7 +53,26 @@ export async function createIssue(
 }
 
 export async function updateIssue(id: string, fields: Record<string, any>): Promise<YouTrackIssue> {
-  const body = { customFields: client().transformCustomFields(fields) };
+  // Separate standard fields from custom fields
+  const standardFields: Record<string, any> = {};
+  const customFieldsInput: Record<string, any> = {};
+  
+  for (const [key, value] of Object.entries(fields)) {
+    if (STANDARD_ISSUE_FIELDS.includes(key)) {
+      standardFields[key] = value;
+    } else {
+      customFieldsInput[key] = value;
+    }
+  }
+  
+  // Build request body with standard fields at root level
+  const body: any = { ...standardFields };
+  
+  // Only add customFields array if there are custom fields to update
+  if (Object.keys(customFieldsInput).length > 0) {
+    body.customFields = client().transformCustomFields(customFieldsInput);
+  }
+  
   const responseFields = client().getStandardFields('issue');
   const issue = await client().request(
     `/api/issues/${encodeURIComponent(id)}?fields=${responseFields}`, 

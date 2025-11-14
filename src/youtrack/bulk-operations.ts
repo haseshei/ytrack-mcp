@@ -3,13 +3,18 @@
 import { getYouTrackClient } from "./client.js";
 import { createIssue } from "./issues.js";
 import { MCPError, ErrorType } from "../error-handling.js";
+import {
+  validateTaskHierarchy as validateTaskHierarchyExtracted,
+  throwIfInvalid,
+  type ProjectCapabilities,
+} from "./validation/hierarchy-validation.js";
 
 const client = () => getYouTrackClient();
 
 // Task hierarchy item interface
 export interface TaskHierarchyItem {
-  summary: string;                 // Task title
-  description?: string;            // Detailed description
+  summary: string;                 // Task TITLE/HEADLINE (YouTrack calls this 'summary')
+  description?: string;            // Detailed BODY TEXT (separate from the title)
   type: string;                    // Issue type (flexible to support different YouTrack configurations)
   priority?: 'Show-stopper' | 'Critical' | 'Major' | 'Normal'; // Priority level
   estimate?: number;               // Time estimate in hours
@@ -68,7 +73,7 @@ export async function createTaskHierarchy(
 ): Promise<BulkTaskCreationResult> {
   
   // Validate project exists and assess capabilities
-  let projectCapabilities;
+  let projectCapabilities: ProjectCapabilities;
   try {
     const { getProject, assessProjectCapabilities } = await import("./projects.js");
     await getProject(projectKey);
@@ -92,8 +97,9 @@ export async function createTaskHierarchy(
     );
   }
 
-  // Validate task hierarchy for cycles and invalid references
-  validateTaskHierarchy(tasks, projectCapabilities);
+  // Validate task hierarchy for cycles and invalid references using extracted validation
+  const validationResult = validateTaskHierarchyExtracted(tasks, projectCapabilities);
+  throwIfInvalid(validationResult);
 
   const result: BulkTaskCreationResult = {
     created: [],
@@ -128,11 +134,16 @@ export async function createTaskHierarchy(
       let actualType = task.type;
       if (!projectCapabilities.availableIssueTypes.includes(task.type)) {
         // Check for common type variations
+        // Maps requested types to their common variations in YouTrack
         const typeVariations: Record<string, string> = {
           'Story': 'User Story',
           'User Story': 'Story',
           'Feature': 'Epic',
-          'Epic': 'Feature'
+          'Epic': 'Feature',
+          'task': 'Task',  // Handle lowercase variations
+          'bug': 'Bug',
+          'epic': 'Epic',
+          'story': 'Story'
         };
         
         const alternativeType = typeVariations[task.type];
@@ -373,167 +384,3 @@ export async function createTaskHierarchy(
   return result;
 }
 
-// Validate task hierarchy for cycles and invalid references
-function validateTaskHierarchy(tasks: TaskHierarchyItem[], projectCapabilities: any): void {
-  const taskRefs = new Set<string>();
-  const parentRefs = new Set<string>();
-  
-  // Collect all task references (summaries and indices)
-  tasks.forEach((task, index) => {
-    taskRefs.add(task.summary);
-    taskRefs.add(index.toString());
-  });
-  
-  // Validate parent references
-  tasks.forEach((task, index) => {
-    if (task.parent) {
-      if (!taskRefs.has(task.parent)) {
-        throw new MCPError(
-          `Invalid parent reference '${task.parent}' in task '${task.summary}'. Parent must reference another task in the hierarchy.`,
-          ErrorType.VALIDATION_ERROR,
-          {
-            code: "INVALID_PARENT_REFERENCE",
-            details: {
-              taskIndex: index,
-              taskSummary: task.summary,
-              invalidParent: task.parent,
-              availableReferences: Array.from(taskRefs)
-            },
-            suggestions: [
-              "Use the exact summary of another task as parent reference",
-              "Use the zero-based index (0, 1, 2, etc.) of another task",
-              "Ensure the parent task is defined in the tasks array"
-            ]
-          }
-        );
-      }
-      parentRefs.add(task.parent);
-    }
-    
-    // Validate dependency references
-    if (task.dependencies) {
-      for (const dep of task.dependencies) {
-        if (!taskRefs.has(dep)) {
-          throw new MCPError(
-            `Invalid dependency reference '${dep}' in task '${task.summary}'. Dependency must reference another task in the hierarchy.`,
-            ErrorType.VALIDATION_ERROR,
-            {
-              code: "INVALID_DEPENDENCY_REFERENCE",
-              details: {
-                taskIndex: index,
-                taskSummary: task.summary,
-                invalidDependency: dep,
-                availableReferences: Array.from(taskRefs)
-              },
-              suggestions: [
-                "Use the exact summary of another task as dependency reference",
-                "Use the zero-based index (0, 1, 2, etc.) of another task",
-                "Ensure the dependency task is defined in the tasks array"
-              ]
-            }
-          );
-        }
-      }
-    }
-  });
-  
-  // Check for potential cycles (basic check - parent can't be child)
-  tasks.forEach((task, index) => {
-    if (task.parent === task.summary || task.parent === index.toString()) {
-      throw new MCPError(
-        `Task '${task.summary}' cannot be its own parent`,
-        ErrorType.VALIDATION_ERROR,
-        {
-          code: "CIRCULAR_PARENT_REFERENCE",
-          details: {
-            taskIndex: index,
-            taskSummary: task.summary
-          },
-          suggestions: [
-            "Remove the self-referencing parent",
-            "Use a different task as parent"
-          ]
-        }
-      );
-    }
-    
-    if (task.dependencies?.includes(task.summary) || task.dependencies?.includes(index.toString())) {
-      throw new MCPError(
-        `Task '${task.summary}' cannot depend on itself`,
-        ErrorType.VALIDATION_ERROR,
-        {
-          code: "CIRCULAR_DEPENDENCY_REFERENCE",
-          details: {
-            taskIndex: index,
-            taskSummary: task.summary
-          },
-          suggestions: [
-            "Remove the self-referencing dependency",
-            "Use different tasks as dependencies"
-          ]
-        }
-      );
-    }
-  });
-  
-  // Validate task types against project capabilities
-  const availableTypes = projectCapabilities.availableIssueTypes;
-  tasks.forEach((task, index) => {
-    if (!availableTypes.includes(task.type)) {
-      // Check if it's a common variation (e.g., "Story" vs "User Story")
-      const typeVariations: Record<string, string[]> = {
-        'Story': ['User Story'],
-        'User Story': ['Story'],
-        'Feature': ['Epic'],
-        'Epic': ['Feature']
-      };
-      
-      const variations = typeVariations[task.type] || [];
-      const matchingType = variations.find((variation: string) => availableTypes.includes(variation));
-      
-      if (!matchingType) {
-        throw new MCPError(
-          `Invalid task type '${task.type}' in task '${task.summary}'`,
-          ErrorType.VALIDATION_ERROR,
-          {
-            code: "INVALID_TASK_TYPE",
-            details: {
-              taskIndex: index,
-              taskSummary: task.summary,
-              invalidType: task.type,
-              availableTypes
-            },
-            suggestions: [
-              `Use one of the available task types: ${availableTypes.join(', ')}`,
-              "Check project capabilities using manageProjects with assessCapabilities action"
-            ]
-          }
-        );
-      }
-    }
-  });
-  
-  // Validate priorities if specified
-  const validPriorities = ['Show-stopper', 'Critical', 'Major', 'Normal'];
-  tasks.forEach((task, index) => {
-    if (task.priority && !validPriorities.includes(task.priority)) {
-      throw new MCPError(
-        `Invalid priority '${task.priority}' in task '${task.summary}'`,
-        ErrorType.VALIDATION_ERROR,
-        {
-          code: "INVALID_TASK_PRIORITY",
-          details: {
-            taskIndex: index,
-            taskSummary: task.summary,
-            invalidPriority: task.priority,
-            validPriorities
-          },
-          suggestions: [
-            "Use one of the valid priorities: Show-stopper, Critical, Major, Normal",
-            "Omit priority to use default"
-          ]
-        }
-      );
-    }
-  });
-}

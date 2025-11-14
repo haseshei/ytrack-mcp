@@ -2,8 +2,18 @@
 
 import { toolRegistry } from "./registry.js";
 
-// Import consolidated tool definitions (this registers them)
-import "./consolidated-tools.js";
+// Import tool definitions from subdirectories (this registers them)
+import "./issues/create-issue.js";
+import "./issues/create-hierarchy.js";
+import "./issues/search-issues.js";
+import "./issues/get-issue.js";
+import "./issues/update-issue.js";
+import "./issues/manage-comments.js";
+import "./issues/get-attachments.js";
+import "./projects/manage-projects.js";
+import "./workflow/change-issue-state.js";
+import "./time-tracking/manage-work-items.js";
+import "./users/get-current-user.js";
 
 // Export the registry and utilities
 export { toolRegistry, registerTool } from "./registry.js";

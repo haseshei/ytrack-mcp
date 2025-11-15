@@ -2,8 +2,11 @@
 
 import { getYouTrackClient } from "./client.js";
 import { WorkItem } from "./types.js";
+import { MCPError, YouTrackErrorHandler } from "../error-handling.js";
+import { createLogger, LogLevel } from "../logging/logger.js";
 
 const client = () => getYouTrackClient();
+const logger = createLogger('YouTrackTimeTracking', LogLevel.INFO);
 
 export async function addWorkItem(
   id: string, 
@@ -11,25 +14,70 @@ export async function addWorkItem(
   description?: string, 
   date?: string
 ): Promise<WorkItem> {
-  const body: any = { 
-    duration: { minutes: duration },
-    type: { name: "Development" }
-  };
-  
-  if (description) body.text = description;
-  if (date) body.date = date;
-  
-  return client().request(
-    `/api/issues/${encodeURIComponent(id)}/timeTracking/workItems`, 
-    { method: "POST", body }
-  );
+  try {
+    logger.debug('Adding work item', { issueId: id, duration, hasDescription: !!description, date });
+    
+    const body: any = { 
+      duration: { minutes: duration },
+      type: { name: "Development" }
+    };
+    
+    if (description) body.text = description;
+    if (date) body.date = date;
+    
+    const workItem = await client().request(
+      `/api/issues/${encodeURIComponent(id)}/timeTracking/workItems`, 
+      { method: "POST", body }
+    );
+    
+    logger.info('Work item added successfully', { issueId: id, duration, workItemId: workItem.id });
+    
+    return workItem;
+  } catch (error) {
+    // Log error with context
+    logger.error('Failed to add work item', {
+      operation: 'addWorkItem',
+      issueId: id,
+      duration,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    
+    // Transform to MCPError if needed
+    if (!(error instanceof MCPError)) {
+      throw YouTrackErrorHandler.handleYouTrackError(error, 'addWorkItem');
+    }
+    
+    throw error;
+  }
 }
 
 export async function getWorkItems(id: string): Promise<WorkItem[]> {
-  const fields = client().getStandardFields('workItem');
-  return client().request(
-    `/api/issues/${encodeURIComponent(id)}/timeTracking/workItems?fields=${fields}`
-  );
+  try {
+    logger.debug('Getting work items', { issueId: id });
+    
+    const fields = client().getStandardFields('workItem');
+    const workItems = await client().request(
+      `/api/issues/${encodeURIComponent(id)}/timeTracking/workItems?fields=${fields}`
+    );
+    
+    logger.info('Work items retrieved successfully', { issueId: id, count: workItems.length });
+    
+    return workItems;
+  } catch (error) {
+    // Log error with context
+    logger.error('Failed to get work items', {
+      operation: 'getWorkItems',
+      issueId: id,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    
+    // Transform to MCPError if needed
+    if (!(error instanceof MCPError)) {
+      throw YouTrackErrorHandler.handleYouTrackError(error, 'getWorkItems');
+    }
+    
+    throw error;
+  }
 }
 
 export async function updateWorkItem(

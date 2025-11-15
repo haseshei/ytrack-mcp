@@ -9,10 +9,12 @@ import {
   MCPProtocolHandler,
   StdioTransportConfig,
   HTTPTransportConfig,
-  LogLevel,
   TransportError
 } from "./transport/index.js";
 import { assertEnv } from "./util.js";
+import { TIMEOUTS, BUFFER_SIZES, NETWORK, RATE_LIMIT, TIME } from "./config/index.js";
+import { createLogger, LogLevel } from "./logging/logger.js";
+import { getToolsObject, getMcpSchemas } from "./tools/index.js";
 
 // Ensure environment variables are set
 assertEnv("YT_BASE");
@@ -39,8 +41,8 @@ try {
 // Configuration from environment variables
 const STDIO_ENABLED = process.env.STDIO_ENABLED !== "false"; // Default: enabled
 const HTTP_ENABLED = process.env.HTTP_ENABLED !== "false";   // Default: enabled
-const HTTP_PORT = Number(process.env.HTTP_PORT || 3000);
-const HTTP_HOST = process.env.HTTP_HOST || "0.0.0.0";
+const HTTP_PORT = Number(process.env.HTTP_PORT || NETWORK.DEFAULT_HTTP_PORT);
+const HTTP_HOST = process.env.HTTP_HOST || NETWORK.DEFAULT_HTTP_HOST;
 const CORS_ORIGIN = process.env.CORS_ORIGIN;
 const LOG_LEVEL = (process.env.LOG_LEVEL as LogLevel) || LogLevel.INFO;
 const STREAMING_ENABLED = process.env.STREAMING_ENABLED === "true"; // Default: disabled
@@ -50,17 +52,34 @@ class MultiTransportMCPServer {
   private transportManager: TransportManagerImpl;
   private protocolHandler: MCPProtocolHandler;
   private shutdownHandlers: Array<() => Promise<void>> = [];
+  private logger: ReturnType<typeof createLogger>;
   
   constructor() {
-    this.transportManager = new TransportManagerImpl();
-    this.protocolHandler = new MCPProtocolHandler();
+    // Create logger for server component
+    this.logger = createLogger('MCPServer', LOG_LEVEL);
+    
+    // Create logger for transport manager
+    const transportManagerLogger = createLogger('TransportManager', LOG_LEVEL);
+    this.transportManager = new TransportManagerImpl(transportManagerLogger);
+    
+    // Create logger for protocol handler
+    const protocolLogger = createLogger('MCPProtocol', LOG_LEVEL);
+    
+    // Create protocol handler with injected dependencies
+    this.protocolHandler = new MCPProtocolHandler({
+      toolRegistry: {
+        getToolsObject,
+        getMcpSchemas
+      },
+      logger: protocolLogger
+    });
     
     this.setupEventHandlers();
     this.setupShutdownHandlers();
   }
   
   public async start(): Promise<void> {
-    console.error("Starting YouTrack MCP Multi-Transport Server...");
+    this.logger.info("Starting YouTrack MCP Multi-Transport Server");
     
     try {
       // Configure and register transports based on environment
@@ -70,19 +89,23 @@ class MultiTransportMCPServer {
       await this.transportManager.startAll();
       
       const activeTransports = this.transportManager.getActiveTransports();
-      console.error(`Server started successfully with transports: ${activeTransports.join(', ')}`);
+      this.logger.info("Server started successfully", { 
+        transports: activeTransports 
+      });
       
       // Log server status
       this.logServerStatus();
       
     } catch (error) {
-      console.error(`Failed to start server: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error("Failed to start server", {
+        error: error instanceof Error ? error.message : String(error)
+      });
       throw error;
     }
   }
   
   public async stop(): Promise<void> {
-    console.error("Stopping YouTrack MCP Multi-Transport Server...");
+    this.logger.info("Stopping YouTrack MCP Multi-Transport Server");
     
     try {
       // Execute shutdown handlers
@@ -91,12 +114,14 @@ class MultiTransportMCPServer {
       }
       
       // Stop all transports
-      await this.transportManager.gracefulShutdown(10000);
+      await this.transportManager.gracefulShutdown(TIMEOUTS.SHUTDOWN);
       
-      console.error("Server stopped successfully");
+      this.logger.info("Server stopped successfully");
       
     } catch (error) {
-      console.error(`Error during shutdown: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error("Error during shutdown", {
+        error: error instanceof Error ? error.message : String(error)
+      });
       throw error;
     }
   }
@@ -106,9 +131,9 @@ class MultiTransportMCPServer {
     if (STDIO_ENABLED) {
       const stdioConfig: StdioTransportConfig = {
         enabled: true,
-        timeout: 30000, // 30 seconds
+        timeout: TIMEOUTS.DEFAULT_OPERATION,
         encoding: 'utf8',
-        bufferSize: 1024 * 1024, // 1MB
+        bufferSize: BUFFER_SIZES.STDIO_DEFAULT,
         logging: {
           enabled: true,
           level: LOG_LEVEL,
@@ -117,13 +142,16 @@ class MultiTransportMCPServer {
         }
       };
       
+      // Create logger for stdio transport
+      const stdioLogger = createLogger('Transport:stdio', LOG_LEVEL);
+      
       const stdioTransport = new StdioTransport(stdioConfig, {
         onStart: () => console.error("Stdio transport started - ready for Kiro integration"),
         onStop: () => console.error("Stdio transport stopped"),
         onError: (error) => console.error(`Stdio transport error: ${error.message}`),
         onConnection: (id) => console.error(`Stdio connection established: ${id}`),
         onDisconnection: (id) => console.error(`Stdio connection closed: ${id}`)
-      });
+      }, stdioLogger);
       
       // Set up message handler
       stdioTransport.onMessage(this.protocolHandler.handleMessage.bind(this.protocolHandler));
@@ -136,7 +164,7 @@ class MultiTransportMCPServer {
       });
       
       this.transportManager.registerTransport(stdioTransport);
-      console.error("Configured Stdio transport for Kiro integration");
+      this.logger.info("Configured Stdio transport for Kiro integration");
     }
     
     // Configure HTTP Transport for ChatGPT integration
@@ -145,8 +173,8 @@ class MultiTransportMCPServer {
         enabled: true,
         port: HTTP_PORT,
         host: HTTP_HOST,
-        timeout: 30000, // 30 seconds
-        maxConnections: 100,
+        timeout: TIMEOUTS.DEFAULT_OPERATION,
+        maxConnections: NETWORK.MAX_HTTP_CONNECTIONS,
         cors: {
           enabled: true,
           origin: CORS_ORIGIN ? CORS_ORIGIN.split(',') : '*',
@@ -157,12 +185,12 @@ class MultiTransportMCPServer {
         streaming: {
           enabled: STREAMING_ENABLED,
           keepAlive: true,
-          ...(STREAMING_ENABLED && { heartbeatInterval: 30000 }) // 30 seconds
+          ...(STREAMING_ENABLED && { heartbeatInterval: NETWORK.HEARTBEAT_INTERVAL })
         },
         rateLimit: {
           enabled: false, // Disabled for now, can be enabled later
-          windowMs: 60000, // 1 minute
-          maxRequests: 100
+          windowMs: RATE_LIMIT.WINDOW_MS,
+          maxRequests: RATE_LIMIT.MAX_REQUESTS
         },
         logging: {
           enabled: true,
@@ -172,13 +200,16 @@ class MultiTransportMCPServer {
         }
       };
       
+      // Create logger for HTTP transport
+      const httpLogger = createLogger('Transport:http', LOG_LEVEL);
+      
       const httpTransport = new HTTPTransport(httpConfig, {
         onStart: () => console.error(`HTTP transport started on ${HTTP_HOST}:${HTTP_PORT} - ready for ChatGPT integration`),
         onStop: () => console.error("HTTP transport stopped"),
         onError: (error) => console.error(`HTTP transport error: ${error.message}`),
         onConnection: (id) => console.error(`HTTP connection established: ${id}`),
         onDisconnection: (id) => console.error(`HTTP connection closed: ${id}`)
-      });
+      }, httpLogger);
       
       // Set up message handler
       httpTransport.onMessage(this.protocolHandler.handleMessage.bind(this.protocolHandler));
@@ -191,7 +222,7 @@ class MultiTransportMCPServer {
       });
       
       this.transportManager.registerTransport(httpTransport);
-      console.error(`Configured HTTP transport for ChatGPT integration (port ${HTTP_PORT})`);
+      this.logger.info("Configured HTTP transport for ChatGPT integration", { port: HTTP_PORT });
     }
     
     if (!STDIO_ENABLED && !HTTP_ENABLED) {
@@ -206,39 +237,53 @@ class MultiTransportMCPServer {
   private setupEventHandlers(): void {
     // Transport manager events
     this.transportManager.onTransportEvent('transport:started', (name) => {
-      console.error(`Transport started: ${name}`);
+      this.logger.info("Transport started", { transport: name });
     });
     
     this.transportManager.onTransportEvent('transport:stopped', (name) => {
-      console.error(`Transport stopped: ${name}`);
+      this.logger.info("Transport stopped", { transport: name });
     });
     
     this.transportManager.onTransportEvent('transport:start-failed', (name, data) => {
-      console.error(`Transport start failed: ${name} - ${data?.error}`);
+      this.logger.error("Transport start failed", { 
+        transport: name, 
+        error: data?.error 
+      });
     });
     
     this.transportManager.onTransportEvent('transport:stop-failed', (name, data) => {
-      console.error(`Transport stop failed: ${name} - ${data?.error}`);
+      this.logger.error("Transport stop failed", { 
+        transport: name, 
+        error: data?.error 
+      });
     });
     
     this.transportManager.onTransportEvent('transports:started', (_, data) => {
-      console.error(`All transports startup complete: ${data?.successful} successful, ${data?.failed} failed`);
+      this.logger.info("All transports startup complete", {
+        successful: data?.successful,
+        failed: data?.failed
+      });
     });
     
     this.transportManager.onTransportEvent('transports:stopped', (_, data) => {
-      console.error(`All transports shutdown complete: ${data?.successful} successful, ${data?.failed} failed`);
+      this.logger.info("All transports shutdown complete", {
+        successful: data?.successful,
+        failed: data?.failed
+      });
     });
   }
   
   private setupShutdownHandlers(): void {
     // Graceful shutdown on process signals
     const shutdown = async (signal: string) => {
-      console.error(`Received ${signal}, initiating graceful shutdown...`);
+      this.logger.info("Received shutdown signal", { signal });
       try {
         await this.stop();
         process.exit(0);
       } catch (error) {
-        console.error(`Error during shutdown: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.error("Error during shutdown", {
+          error: error instanceof Error ? error.message : String(error)
+        });
         process.exit(1);
       }
     };
@@ -249,35 +294,49 @@ class MultiTransportMCPServer {
     
     // Handle uncaught exceptions
     process.on('uncaughtException', (error) => {
-      console.error('Uncaught Exception:', error);
+      this.logger.error("Uncaught Exception", { 
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined
+      });
       shutdown('uncaughtException').catch(() => process.exit(1));
     });
     
     process.on('unhandledRejection', (reason, promise) => {
-      console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+      this.logger.error("Unhandled Rejection", { 
+        reason: reason instanceof Error ? reason.message : String(reason),
+        promise: String(promise)
+      });
       shutdown('unhandledRejection').catch(() => process.exit(1));
     });
   }
   
   private logServerStatus(): void {
     const status = this.transportManager.getStatus();
-    const stats = this.transportManager.getAllStats();
+    const allStats = this.transportManager.getAllStats();
     
-    console.error("\n=== Server Status ===");
-    console.error(`Total transports: ${status.totalTransports}`);
-    console.error(`Active transports: ${status.activeTransports}`);
+    // Log aggregate stats
+    const totalConnections = Object.values(allStats).reduce((sum, stat) => sum + stat.connectionsActive, 0);
+    const totalMessages = Object.values(allStats).reduce((sum, stat) => sum + stat.messagesReceived, 0);
     
-    for (const transport of status.transportDetails) {
-      console.error(`  ${transport.name} (${transport.type}): ${transport.running ? 'RUNNING' : 'STOPPED'}`);
-      if (transport.stats) {
-        console.error(`    Connections: ${transport.stats.connectionsActive}/${transport.stats.connectionsTotal}`);
-        console.error(`    Messages: ${transport.stats.messagesReceived} received, ${transport.stats.messagesSent} sent`);
-        console.error(`    Errors: ${transport.stats.errorsTotal}`);
-        console.error(`    Uptime: ${Math.round(transport.stats.uptime / 1000)}s`);
-      }
-    }
-    
-    console.error("===================\n");
+    this.logger.info("Server status", {
+      totalTransports: status.totalTransports,
+      activeTransports: status.activeTransports,
+      totalConnections,
+      totalMessages,
+      transports: status.transportDetails.map(t => ({
+        name: t.name,
+        type: t.type,
+        running: t.running,
+        stats: t.stats ? {
+          connectionsActive: t.stats.connectionsActive,
+          connectionsTotal: t.stats.connectionsTotal,
+          messagesReceived: t.stats.messagesReceived,
+          messagesSent: t.stats.messagesSent,
+          errorsTotal: t.stats.errorsTotal,
+          uptimeSeconds: Math.round(t.stats.uptime / TIME.MS_PER_SECOND)
+        } : undefined
+      }))
+    });
   }
   
   public getStatus() {
@@ -292,26 +351,32 @@ class MultiTransportMCPServer {
 
 // Main execution
 async function main() {
+  const mainLogger = createLogger('Main', LOG_LEVEL);
   const server = new MultiTransportMCPServer();
   
   try {
     await server.start();
     
     // Keep the process alive
-    console.error("Server is running. Press Ctrl+C to stop.");
+    mainLogger.info("Server is running. Press Ctrl+C to stop.");
     
     // Optional: Set up status reporting interval
     if (LOG_LEVEL === LogLevel.DEBUG) {
       setInterval(() => {
         const status = server.getStatus();
-        console.error(`[STATUS] Active transports: ${status.transports.activeTransports}, Total connections: ${
-          Object.values(status.stats).reduce((sum, stat) => sum + stat.connectionsActive, 0)
-        }`);
-      }, 60000); // Every minute
+        const totalConnections = Object.values(status.stats).reduce((sum, stat) => sum + stat.connectionsActive, 0);
+        mainLogger.debug("Status report", {
+          activeTransports: status.transports.activeTransports,
+          totalConnections
+        });
+      }, NETWORK.STATUS_REPORT_INTERVAL);
     }
     
   } catch (error) {
-    console.error("Failed to start server:", error);
+    mainLogger.error("Failed to start server", {
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined
+    });
     process.exit(1);
   }
 }
@@ -319,6 +384,7 @@ async function main() {
 // Start the server
 if (import.meta.url === `file://${process.argv[1]}`) {
   main().catch((error) => {
+    // Use console.error here as logger may not be initialized yet
     console.error("Server startup failed:", error);
     process.exit(1);
   });

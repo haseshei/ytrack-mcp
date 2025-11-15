@@ -2,12 +2,13 @@
 
 import { getYouTrackClient } from "./client.js";
 import { User } from "./types.js";
+import { LIMITS } from "../config/index.js";
 
 const client = () => getYouTrackClient();
 
 export async function listUsers(): Promise<User[]> {
   const fields = client().getStandardFields('user');
-  return client().request(`/api/users?fields=${fields}&top=50`);
+  return client().request(`/api/users?fields=${fields}&top=${LIMITS.DEFAULT_ISSUE_LIMIT}`);
 }
 
 export async function getUser(login: string): Promise<User> {

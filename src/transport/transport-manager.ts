@@ -6,9 +6,10 @@ import {
   TransportConfig,
   TransportStats,
   TransportError,
-  TransportErrorType,
-  LogLevel
+  TransportErrorType
 } from "./interfaces.js";
+import { TIMEOUTS } from "../config/index.js";
+import { Logger, createLogger, LogLevel } from "../logging/logger.js";
 
 // Event emitter for transport events
 interface TransportEventHandler {
@@ -20,9 +21,11 @@ export class TransportManager implements ITransportManager {
   private transports: Map<string, Transport> = new Map();
   private eventHandlers: Map<string, TransportEventHandler[]> = new Map();
   private startupOrder: string[] = [];
+  private logger: Logger;
   
-  constructor() {
-    this.log(LogLevel.INFO, "Transport Manager initialized");
+  constructor(logger?: Logger) {
+    this.logger = logger || createLogger('TransportManager', LogLevel.INFO);
+    this.logger.info("Transport Manager initialized");
   }
   
   // Transport registration
@@ -38,7 +41,7 @@ export class TransportManager implements ITransportManager {
     this.transports.set(transport.name, transport);
     this.startupOrder.push(transport.name);
     
-    this.log(LogLevel.INFO, `Registered transport: ${transport.name} (${transport.type})`);
+    this.logger.info(`Registered transport: ${transport.name} (${transport.type})`);
     this.emitEvent('transport:registered', transport.name, { type: transport.type });
   }
   
@@ -54,16 +57,16 @@ export class TransportManager implements ITransportManager {
     
     // Stop transport if running
     if (transport.isRunning()) {
-      this.log(LogLevel.WARN, `Stopping running transport before unregistering: ${name}`);
+      this.logger.warn(`Stopping running transport before unregistering: ${name}`);
       transport.stop().catch(error => {
-        this.log(LogLevel.ERROR, `Error stopping transport ${name}: ${error.message}`);
+        this.logger.error(`Error stopping transport ${name}: ${error.message}`);
       });
     }
     
     this.transports.delete(name);
     this.startupOrder = this.startupOrder.filter(n => n !== name);
     
-    this.log(LogLevel.INFO, `Unregistered transport: ${name}`);
+    this.logger.info(`Unregistered transport: ${name}`);
     this.emitEvent('transport:unregistered', name);
   }
   
@@ -77,7 +80,7 @@ export class TransportManager implements ITransportManager {
   
   // Lifecycle management
   public async startAll(): Promise<void> {
-    this.log(LogLevel.INFO, `Starting all transports in order: ${this.startupOrder.join(', ')}`);
+    this.logger.info(`Starting all transports in order: ${this.startupOrder.join(', ')}`);
     
     const results: Array<{ name: string; success: boolean; error?: Error }> = [];
     
@@ -89,25 +92,25 @@ export class TransportManager implements ITransportManager {
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error));
         results.push({ name, success: false, error: err });
-        this.log(LogLevel.ERROR, `Failed to start transport ${name}: ${err.message}`);
+        this.logger.error(`Failed to start transport ${name}: ${err.message}`);
       }
     }
     
     const successful = results.filter(r => r.success);
     const failed = results.filter(r => !r.success);
     
-    this.log(LogLevel.INFO, `Transport startup complete: ${successful.length} successful, ${failed.length} failed`);
+    this.logger.info(`Transport startup complete: ${successful.length} successful, ${failed.length} failed`);
     
     if (failed.length > 0) {
       const failedNames = failed.map(f => f.name).join(', ');
-      this.log(LogLevel.WARN, `Failed to start transports: ${failedNames}`);
+      this.logger.warn(`Failed to start transports: ${failedNames}`);
     }
     
     this.emitEvent('transports:started', 'all', { successful: successful.length, failed: failed.length });
   }
   
   public async stopAll(): Promise<void> {
-    this.log(LogLevel.INFO, "Stopping all transports");
+    this.logger.info("Stopping all transports");
     
     const runningTransports = Array.from(this.transports.values()).filter(t => t.isRunning());
     const results: Array<{ name: string; success: boolean; error?: Error }> = [];
@@ -118,11 +121,11 @@ export class TransportManager implements ITransportManager {
         try {
           await transport.stop();
           results.push({ name: transport.name, success: true });
-          this.log(LogLevel.INFO, `Stopped transport: ${transport.name}`);
+          this.logger.info(`Stopped transport: ${transport.name}`);
         } catch (error) {
           const err = error instanceof Error ? error : new Error(String(error));
           results.push({ name: transport.name, success: false, error: err });
-          this.log(LogLevel.ERROR, `Failed to stop transport ${transport.name}: ${err.message}`);
+          this.logger.error(`Failed to stop transport ${transport.name}: ${err.message}`);
         }
       })
     );
@@ -130,7 +133,7 @@ export class TransportManager implements ITransportManager {
     const successful = results.filter(r => r.success);
     const failed = results.filter(r => !r.success);
     
-    this.log(LogLevel.INFO, `Transport shutdown complete: ${successful.length} successful, ${failed.length} failed`);
+    this.logger.info(`Transport shutdown complete: ${successful.length} successful, ${failed.length} failed`);
     
     this.emitEvent('transports:stopped', 'all', { successful: successful.length, failed: failed.length });
   }
@@ -146,17 +149,17 @@ export class TransportManager implements ITransportManager {
     }
     
     if (transport.isRunning()) {
-      this.log(LogLevel.WARN, `Transport ${name} is already running`);
+      this.logger.warn(`Transport ${name} is already running`);
       return;
     }
     
     try {
       await transport.start();
-      this.log(LogLevel.INFO, `Started transport: ${name}`);
+      this.logger.info(`Started transport: ${name}`);
       this.emitEvent('transport:started', name);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.log(LogLevel.ERROR, `Failed to start transport ${name}: ${message}`);
+      this.logger.error(`Failed to start transport ${name}: ${message}`);
       this.emitEvent('transport:start-failed', name, { error: message });
       throw error;
     }
@@ -173,17 +176,17 @@ export class TransportManager implements ITransportManager {
     }
     
     if (!transport.isRunning()) {
-      this.log(LogLevel.WARN, `Transport ${name} is not running`);
+      this.logger.warn(`Transport ${name} is not running`);
       return;
     }
     
     try {
       await transport.stop();
-      this.log(LogLevel.INFO, `Stopped transport: ${name}`);
+      this.logger.info(`Stopped transport: ${name}`);
       this.emitEvent('transport:stopped', name);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.log(LogLevel.ERROR, `Failed to stop transport ${name}: ${message}`);
+      this.logger.error(`Failed to stop transport ${name}: ${message}`);
       this.emitEvent('transport:stop-failed', name, { error: message });
       throw error;
     }
@@ -243,7 +246,7 @@ export class TransportManager implements ITransportManager {
     }
     
     transport.updateConfig(config);
-    this.log(LogLevel.INFO, `Updated configuration for transport: ${name}`);
+    this.logger.info(`Updated configuration for transport: ${name}`);
     this.emitEvent('transport:config-updated', name, config);
   }
   
@@ -254,7 +257,7 @@ export class TransportManager implements ITransportManager {
     }
     
     this.eventHandlers.get(event)!.push(handler);
-    this.log(LogLevel.DEBUG, `Registered event handler for: ${event}`);
+    this.logger.debug(`Registered event handler for: ${event}`);
   }
   
   private emitEvent(event: string, transportName: string, data?: any): void {
@@ -267,7 +270,7 @@ export class TransportManager implements ITransportManager {
       try {
         handler(transportName, data);
       } catch (error) {
-        this.log(LogLevel.ERROR, `Error in event handler for ${event}: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.error(`Error in event handler for ${event}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   }
@@ -300,19 +303,19 @@ export class TransportManager implements ITransportManager {
   public async restart(name?: string): Promise<void> {
     if (name) {
       // Restart specific transport
-      this.log(LogLevel.INFO, `Restarting transport: ${name}`);
+      this.logger.info(`Restarting transport: ${name}`);
       await this.stopTransport(name);
       await this.startTransport(name);
     } else {
       // Restart all transports
-      this.log(LogLevel.INFO, "Restarting all transports");
+      this.logger.info("Restarting all transports");
       await this.stopAll();
       await this.startAll();
     }
   }
   
-  public async gracefulShutdown(timeoutMs: number = 10000): Promise<void> {
-    this.log(LogLevel.INFO, `Starting graceful shutdown with ${timeoutMs}ms timeout`);
+  public async gracefulShutdown(timeoutMs: number = TIMEOUTS.SHUTDOWN): Promise<void> {
+    this.logger.info(`Starting graceful shutdown with ${timeoutMs}ms timeout`);
     
     const shutdownPromise = this.stopAll();
     const timeoutPromise = new Promise<void>((_, reject) => {
@@ -323,25 +326,10 @@ export class TransportManager implements ITransportManager {
     
     try {
       await Promise.race([shutdownPromise, timeoutPromise]);
-      this.log(LogLevel.INFO, "Graceful shutdown completed");
+      this.logger.info("Graceful shutdown completed");
     } catch (error) {
-      this.log(LogLevel.ERROR, `Graceful shutdown failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Graceful shutdown failed: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
-  }
-  
-  private log(level: LogLevel, message: string, metadata?: Record<string, any>): void {
-    const timestamp = new Date().toISOString();
-    const logEntry = {
-      timestamp,
-      level,
-      component: 'TransportManager',
-      message,
-      ...metadata
-    };
-    
-    // Use console.error for server-side logging (doesn't interfere with stdio)
-    console.error(`[${timestamp}] [${level.toUpperCase()}] [TransportManager] ${message}`, 
-      metadata ? JSON.stringify(metadata) : '');
   }
 }

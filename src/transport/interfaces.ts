@@ -102,13 +102,9 @@ export interface WebSocketTransportConfig extends TransportConfig {
   pongTimeout?: number;
 }
 
-// Logging levels
-export enum LogLevel {
-  ERROR = "error",
-  WARN = "warn", 
-  INFO = "info",
-  DEBUG = "debug"
-}
+// Import LogLevel from logging module to avoid duplication
+import { LogLevel } from "../logging/logger.js";
+export { LogLevel };
 
 // Transport events for lifecycle management
 export interface TransportEvents {

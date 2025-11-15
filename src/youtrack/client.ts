@@ -3,16 +3,54 @@
 import { request } from "undici";
 import { YouTrackConfig, ApiResponse, YouTrackIssue, CustomField } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
+import { HTTP_STATUS, TIMEOUTS } from "../config/index.js";
+import { Logger, createLogger, LogLevel } from "../logging/logger.js";
+import { withRetry } from "./retry.js";
 
 export class YouTrackClient {
   private config: YouTrackConfig;
+  private logger: Logger;
+  private retryAllOperations: boolean;
 
-  constructor(baseUrl: string, token: string) {
+  constructor(baseUrl: string, token: string, logger?: Logger) {
     this.config = { baseUrl, token };
+    this.logger = logger || createLogger('YouTrackClient', LogLevel.INFO);
+    // Allow enabling retries for all operations via environment variable
+    // WARNING: This can cause duplicate creates/updates if operations succeed but return errors
+    this.retryAllOperations = process.env.RETRY_ALL_OPERATIONS === 'true';
+    
+    if (this.retryAllOperations) {
+      this.logger.warn('Retry logic enabled for ALL operations including mutations. This may cause duplicates.');
+    }
   }
 
-  // Core HTTP client with enhanced error handling
+  // Core HTTP client with enhanced error handling and optional retry logic
   async request<T = any>(path: string, options: any = {}): Promise<T> {
+    const method = (options.method || 'GET').toUpperCase();
+    
+    // Determine if we should retry this operation
+    // By default: Only retry safe, idempotent operations (GET, HEAD, OPTIONS)
+    // Do NOT retry mutations (POST, PUT, DELETE, PATCH) to avoid duplicate operations
+    const isIdempotent = ['GET', 'HEAD', 'OPTIONS'].includes(method);
+    const shouldRetry = isIdempotent || this.retryAllOperations;
+    
+    if (shouldRetry) {
+      if (!isIdempotent) {
+        this.logger.warn('Retrying non-idempotent operation (RETRY_ALL_OPERATIONS=true)', { method, path });
+      }
+      return withRetry(
+        () => this.makeRequest<T>(path, options),
+        {}, // Use default retry options from RETRY constants
+        this.logger
+      );
+    } else {
+      // No retry for mutations by default
+      return this.makeRequest<T>(path, options);
+    }
+  }
+
+  // Internal method that performs the actual HTTP request
+  private async makeRequest<T = any>(path: string, options: any = {}): Promise<T> {
     const url = `${this.config.baseUrl}${path}`;
     const headers = {
       "Authorization": `Bearer ${this.config.token}`,
@@ -26,10 +64,17 @@ export class YouTrackClient {
       : options.body;
 
     try {
-      const res = await request(url, { ...options, headers, body });
+      // Add timeout to the request using TIMEOUTS.YOUTRACK_API constant
+      const res = await request(url, { 
+        ...options, 
+        headers, 
+        body,
+        headersTimeout: TIMEOUTS.YOUTRACK_API,
+        bodyTimeout: TIMEOUTS.YOUTRACK_API
+      });
       const text = await res.body.text();
       
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode < HTTP_STATUS.MIN_SUCCESS || res.statusCode >= HTTP_STATUS.MAX_SUCCESS) {
         // Create structured error with status code and response body
         const errorMessage = this.parseErrorMessage(text, res.statusCode);
         throw new MCPError(
@@ -57,9 +102,13 @@ export class YouTrackClient {
       }
       
       // Handle network and other errors
-      console.error(`YouTrack API request failed: ${path}`, error);
-      
       const errorMessage = error instanceof Error ? error.message : String(error);
+      
+      this.logger.error('YouTrack API request failed', {
+        path,
+        method: options.method || 'GET',
+        error: errorMessage
+      });
       
       // Network connection errors
       if (errorMessage.includes('ECONNREFUSED') || errorMessage.includes('ENOTFOUND')) {
@@ -155,22 +204,22 @@ export class YouTrackClient {
   // Map HTTP status codes to error types
   private getErrorTypeFromStatus(statusCode: number): ErrorType {
     switch (statusCode) {
-      case 400:
+      case HTTP_STATUS.BAD_REQUEST:
         return ErrorType.PARAMETER_ERROR;
-      case 401:
+      case HTTP_STATUS.UNAUTHORIZED:
         return ErrorType.AUTHENTICATION_ERROR;
-      case 403:
+      case HTTP_STATUS.FORBIDDEN:
         return ErrorType.PERMISSION_ERROR;
-      case 404:
+      case HTTP_STATUS.NOT_FOUND:
         return ErrorType.YOUTRACK_API_ERROR; // Resource not found
-      case 422:
+      case HTTP_STATUS.UNPROCESSABLE_ENTITY:
         return ErrorType.VALIDATION_ERROR;
-      case 429:
+      case HTTP_STATUS.TOO_MANY_REQUESTS:
         return ErrorType.YOUTRACK_API_ERROR; // Rate limiting
-      case 500:
-      case 502:
-      case 503:
-      case 504:
+      case HTTP_STATUS.INTERNAL_SERVER_ERROR:
+      case HTTP_STATUS.BAD_GATEWAY:
+      case HTTP_STATUS.SERVICE_UNAVAILABLE:
+      case HTTP_STATUS.GATEWAY_TIMEOUT:
         return ErrorType.YOUTRACK_API_ERROR; // Server errors
       default:
         return ErrorType.YOUTRACK_API_ERROR;
@@ -180,46 +229,46 @@ export class YouTrackClient {
   // Get suggestions based on HTTP status code
   private getErrorSuggestions(statusCode: number): string[] {
     switch (statusCode) {
-      case 400:
+      case HTTP_STATUS.BAD_REQUEST:
         return [
           "Check the request parameters are valid",
           "Verify the data format matches YouTrack expectations",
           "Review the API documentation for correct parameter format"
         ];
-      case 401:
+      case HTTP_STATUS.UNAUTHORIZED:
         return [
           "Check if YT_TOKEN environment variable is set correctly",
           "Verify the token has not expired",
           "Ensure the token is valid and active"
         ];
-      case 403:
+      case HTTP_STATUS.FORBIDDEN:
         return [
           "Check if the token has sufficient permissions",
           "Verify access to the requested resource",
           "Contact YouTrack administrator for permission issues"
         ];
-      case 404:
+      case HTTP_STATUS.NOT_FOUND:
         return [
           "Check if the resource exists in YouTrack",
           "Verify the ID or key is correct",
           "Ensure the project/issue/resource is accessible"
         ];
-      case 422:
+      case HTTP_STATUS.UNPROCESSABLE_ENTITY:
         return [
           "Check the data validation requirements",
           "Verify all required fields are provided",
           "Review field constraints and formats"
         ];
-      case 429:
+      case HTTP_STATUS.TOO_MANY_REQUESTS:
         return [
           "Reduce the request rate",
           "Wait before retrying the request",
           "Check YouTrack rate limiting policies"
         ];
-      case 500:
-      case 502:
-      case 503:
-      case 504:
+      case HTTP_STATUS.INTERNAL_SERVER_ERROR:
+      case HTTP_STATUS.BAD_GATEWAY:
+      case HTTP_STATUS.SERVICE_UNAVAILABLE:
+      case HTTP_STATUS.GATEWAY_TIMEOUT:
         return [
           "Check YouTrack server status",
           "Try the request again later",
@@ -342,7 +391,7 @@ export class YouTrackClient {
 // Singleton instance
 let clientInstance: YouTrackClient | null = null;
 
-export function getYouTrackClient(): YouTrackClient {
+export function getYouTrackClient(logger?: Logger): YouTrackClient {
   if (!clientInstance) {
     const baseUrl = process.env.YT_BASE;
     const token = process.env.YT_TOKEN;
@@ -367,7 +416,7 @@ export function getYouTrackClient(): YouTrackClient {
       );
     }
     
-    clientInstance = new YouTrackClient(baseUrl, token);
+    clientInstance = new YouTrackClient(baseUrl, token, logger);
   }
   return clientInstance;
 }

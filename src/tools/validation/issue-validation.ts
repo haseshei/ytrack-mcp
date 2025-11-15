@@ -8,6 +8,7 @@ import {
   validateStringLength,
   validatePattern,
 } from "./common-validation.js";
+import { VALIDATION } from "../../config/index.js";
 
 /**
  * Parameters for single issue creation
@@ -119,13 +120,13 @@ export function validateIssueSummary(summary: string): void {
   }
 
   // Check minimum length
-  if (summary.trim().length < 3) {
+  if (summary.trim().length < VALIDATION.MIN_SUMMARY_LENGTH) {
     throw new ValidationError(
-      `Issue summary is too short (${summary.trim().length} characters). Summaries must be at least 3 characters to be meaningful.`,
+      `Issue summary is too short (${summary.trim().length} characters). Summaries must be at least ${VALIDATION.MIN_SUMMARY_LENGTH} characters to be meaningful.`,
       "SUMMARY_TOO_SHORT",
-      { summary, length: summary.trim().length, minLength: 3 },
+      { summary, length: summary.trim().length, minLength: VALIDATION.MIN_SUMMARY_LENGTH },
       [
-        "Provide a more descriptive summary (at least 3 characters)",
+        `Provide a more descriptive summary (at least ${VALIDATION.MIN_SUMMARY_LENGTH} characters)`,
         "Include key information about the issue",
         "Example: 'Fix login bug' instead of 'Fix'",
         "Example: 'Add search feature' instead of 'Add'"
@@ -134,13 +135,13 @@ export function validateIssueSummary(summary: string): void {
   }
 
   // Check maximum length
-  if (summary.length > 255) {
+  if (summary.length > VALIDATION.MAX_SUMMARY_LENGTH) {
     throw new ValidationError(
-      `Issue summary is too long (${summary.length} characters). YouTrack limits summaries to 255 characters.`,
+      `Issue summary is too long (${summary.length} characters). YouTrack limits summaries to ${VALIDATION.MAX_SUMMARY_LENGTH} characters.`,
       "SUMMARY_TOO_LONG",
-      { summary: summary.substring(0, 50) + "...", length: summary.length, maxLength: 255 },
+      { summary: summary.substring(0, VALIDATION.PREVIEW_LENGTH) + "...", length: summary.length, maxLength: VALIDATION.MAX_SUMMARY_LENGTH },
       [
-        "Shorten the summary to 255 characters or less",
+        `Shorten the summary to ${VALIDATION.MAX_SUMMARY_LENGTH} characters or less`,
         "Move detailed information to the description field",
         "Focus on the main issue in the summary",
         "Example: 'Implement user authentication' instead of 'Implement comprehensive user authentication system with OAuth, JWT tokens, password reset, email verification, and two-factor authentication support'"
@@ -154,13 +155,13 @@ export function validateIssueSummary(summary: string): void {
  */
 export function validateIssueDescription(description: string): void {
   // Description is optional, but if provided should not be too long
-  if (description.length > 32768) {
+  if (description.length > VALIDATION.MAX_DESCRIPTION_LENGTH) {
     throw new ValidationError(
-      `Issue description is too long (${description.length} characters). YouTrack limits descriptions to 32,768 characters.`,
+      `Issue description is too long (${description.length} characters). YouTrack limits descriptions to ${VALIDATION.MAX_DESCRIPTION_LENGTH} characters.`,
       "DESCRIPTION_TOO_LONG",
-      { length: description.length, maxLength: 32768 },
+      { length: description.length, maxLength: VALIDATION.MAX_DESCRIPTION_LENGTH },
       [
-        "Shorten the description to 32,768 characters or less",
+        `Shorten the description to ${VALIDATION.MAX_DESCRIPTION_LENGTH} characters or less`,
         "Consider using attachments for large content (logs, documents, etc.)",
         "Break down the information into multiple sections or comments",
         "Move detailed technical specifications to attached documents"
@@ -226,13 +227,13 @@ export function validateIssueTags(tags: string[]): void {
       );
     }
 
-    if (tag.length > 50) {
+    if (tag.length > VALIDATION.MAX_TAG_LENGTH) {
       throw new ValidationError(
-        `Tag at index ${index} is too long (${tag.length} characters). Tags must not exceed 50 characters.`,
+        `Tag at index ${index} is too long (${tag.length} characters). Tags must not exceed ${VALIDATION.MAX_TAG_LENGTH} characters.`,
         "TAG_TOO_LONG",
-        { tag, index, length: tag.length, maxLength: 50 },
+        { tag, index, length: tag.length, maxLength: VALIDATION.MAX_TAG_LENGTH },
         [
-          "Shorten the tag to 50 characters or less",
+          `Shorten the tag to ${VALIDATION.MAX_TAG_LENGTH} characters or less`,
           "Use concise tag names (e.g., 'frontend' not 'frontend-user-interface-components')"
         ]
       );

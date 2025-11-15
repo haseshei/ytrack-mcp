@@ -4,7 +4,15 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['tests/integration/*-simple.test.ts', 'tests/integration/mcp-compliance.test.ts', 'tests/integration/http-basic.test.ts', 'tests/integration/consolidated-tools.test.ts', 'tests/integration/refactored-tools*.test.ts'],
+    include: [
+      'tests/unit/**/*.test.ts',
+      'tests/integration/*-simple.test.ts',
+      'tests/integration/mcp-compliance.test.ts',
+      'tests/integration/http-basic.test.ts',
+      'tests/integration/consolidated-tools.test.ts',
+      'tests/integration/refactored-tools*.test.ts',
+      'tests/integration/retry-and-logging.test.ts'
+    ],
     exclude: ['node_modules/**', 'dist/**'],
     testTimeout: 30000,
     hookTimeout: 30000,

@@ -1,138 +1,164 @@
-# Integration Tests for YouTrack MCP Server
+# Integration Tests
 
-This directory contains comprehensive integration tests for the multi-transport MCP server implementation.
+This directory contains integration tests for the YouTrack MCP Server. These tests verify that different components work together correctly and that the server complies with the MCP protocol specification.
 
-## Test Coverage
+## Test Files
 
-### 1. MCP Protocol Compliance (`mcp-compliance.test.ts`)
-- **MCP Capabilities Declaration**: Tests server initialization and capabilities
-- **Tools/List JSON-RPC 2.0 Format**: Validates proper tools listing format
-- **Tool Execution**: Tests tool calls and response format compliance
-- **Consolidated Tools Validation**: Verifies exactly 12 consolidated tools
-- **Response Format Compliance**: Ensures MCP-compliant response structures
+### Protocol Compliance Tests
 
-**Key Validations:**
-- ✅ JSON-RPC 2.0 format compliance
-- ✅ MCP capabilities with `tools.listChanged: true`
-- ✅ Tool descriptor validation (name, description, inputSchema, annotations, _meta)
-- ✅ Pagination support with nextCursor
-- ✅ Content array type restrictions (text, image, audio, resource_link, resource only)
-- ✅ Structured content separation from human-readable text
-- ✅ OpenAI metadata in _meta field
+- **mcp-compliance.test.ts**: Tests MCP protocol compliance including initialization, tool listing, tool execution, and response format validation.
 
-### 2. HTTP Transport Integration (`http-basic.test.ts`)
-- **Basic HTTP Functionality**: Health checks, service discovery, CORS
-- **MCP over HTTP**: JSON-RPC 2.0 message handling over HTTP
-- **Streaming Support**: Server-Sent Events endpoint
-- **Error Handling**: Malformed JSON, invalid tools, concurrent requests
+### Transport Tests
 
-**Key Features Tested:**
-- ✅ Health check endpoint (`/health`)
-- ✅ Service discovery endpoint (`/`)
-- ✅ CORS headers and OPTIONS requests
-- ✅ JSON-RPC 2.0 over HTTP POST (`/mcp`)
-- ✅ Notification handling (returns 200/204)
-- ✅ Streaming endpoint (`/stream`) with proper headers
-- ✅ Error responses for invalid endpoints and malformed JSON
-- ✅ Concurrent request handling
+- **http-basic.test.ts**: Tests HTTP transport functionality including health checks, service discovery, CORS, and MCP over HTTP.
+- **transport-simple.test.ts**: Tests transport manager functionality including registration, lifecycle management, and statistics.
+- **stdio-transport.test.ts**: Tests stdio transport functionality (when included).
 
-### 3. Multi-Transport Management (`transport-simple.test.ts`)
-- **Transport Manager Operations**: Registration, lifecycle management
-- **HTTP Transport Functionality**: Start/stop operations
-- **Transport Statistics**: Connection tracking and metrics
-- **Error Handling**: Invalid operations and startup failures
+### Tool Tests
 
-**Key Capabilities:**
-- ✅ Transport registration and management
-- ✅ Concurrent transport operations
-- ✅ Transport lifecycle events
-- ✅ Statistics tracking (connections, messages, errors)
-- ✅ Graceful error handling for invalid configurations
-- ✅ Transport isolation and independent configuration
+- **consolidated-tools.test.ts**: Tests all registered tools to ensure they work correctly with the MCP protocol.
+- **refactored-tools.test.ts**: Tests tool discovery and registration after refactoring.
+- **refactored-tools-functional.test.ts**: Tests functional behavior of refactored tools.
+- **refactored-tools-validation.test.ts**: Tests validation logic in refactored tools.
 
-## Test Architecture
+### Configuration and Reliability Tests
 
-### Simplified Approach
-The tests use a simplified approach focusing on core functionality rather than complex mocking:
+- **retry-and-logging.test.ts**: Tests retry logic with exponential backoff and structured logging integration. Verifies:
+  - Retry behavior for transient failures
+  - Exponential backoff with jitter
+  - Error classification (retryable vs non-retryable)
+  - Structured logging output
+  - Integration with configuration constants
 
-1. **Real Transport Instances**: Tests use actual HTTP and transport manager instances
-2. **Protocol Handler Integration**: Direct integration with MCPProtocolHandler
-3. **Minimal Mocking**: Only essential mocking for process isolation
-4. **Focused Validation**: Tests concentrate on MCP compliance and multi-transport functionality
+## Configuration Module Integration
 
-### Test Categories
+All integration tests have been updated to use the centralized configuration module:
 
-#### ✅ **MCP Protocol Compliance**
-- Initialize/capabilities requests
-- Tools/list format and pagination
-- Tool execution and response format
-- Content type validation
-- Error handling
+- **TIMEOUTS**: Used for operation timeouts, server startup, and API request timeouts
+- **NETWORK**: Used for HTTP server configuration (ports, hosts)
+- **RETRY**: Used for retry logic configuration
+- **LIMITS**: Used for pagination and query limits
 
-#### ✅ **Multi-Transport Architecture**
-- Transport registration and management
-- Concurrent transport operations
-- Session isolation
-- Statistics and monitoring
+### Example Usage
 
-#### ✅ **HTTP Transport Integration**
-- ChatGPT integration patterns
-- CORS and streaming support
-- Service discovery
-- Error handling and resilience
+```typescript
+import { TIMEOUTS, NETWORK } from '../../src/config/constants.js';
 
-#### ✅ **Consolidated Tools Validation**
-- Exactly 12 tools (reduced from 40+)
-- Unified search parameters
-- Action-based work items management
-- Enhanced project metadata options
+const httpTransport = new HTTPTransport({
+  type: TransportType.HTTP,
+  port: 0,
+  host: 'localhost',
+  timeout: TIMEOUTS.DEFAULT_OPERATION, // Instead of hardcoded 5000
+  // ...
+});
+```
+
+## Retry Logic Testing
+
+The `retry-and-logging.test.ts` file provides comprehensive testing of:
+
+1. **Basic Retry Behavior**
+   - Success on first attempt
+   - Retry on transient failures
+   - Exhausting retry attempts
+   - Using default configuration
+
+2. **Error Classification**
+   - Network errors (ECONNREFUSED, ETIMEDOUT, etc.)
+   - Server errors (5xx status codes)
+   - Rate limiting (429)
+   - Client errors (4xx - not retryable)
+
+3. **Exponential Backoff**
+   - Delay calculation
+   - Jitter application
+   - Max delay cap
+   - Backoff multiplier
+
+4. **Structured Logging Integration**
+   - Log level filtering
+   - JSON-formatted output
+   - Context inclusion
+   - Retry attempt logging
 
 ## Running Tests
 
-```bash
-# Run all integration tests
-npm test
+### Run All Integration Tests
 
-# Run specific test file
-npx vitest tests/integration/mcp-compliance.test.ts --run
-npx vitest tests/integration/http-basic.test.ts --run
-npx vitest tests/integration/transport-simple.test.ts --run
+```bash
+npm test
 ```
 
-## Test Results Summary
+### Run Specific Test Suite
 
-- **Total Tests**: 34 tests across 3 test files
-- **Pass Rate**: 100% (34/34 passing)
-- **Coverage Areas**: 
-  - MCP protocol compliance
-  - Multi-transport functionality
-  - HTTP transport with streaming
-  - Consolidated tool validation
-  - Error handling and resilience
+```bash
+npx vitest tests/integration/mcp-compliance.test.ts --run
+npx vitest tests/integration/http-basic.test.ts --run
+npx vitest tests/integration/retry-and-logging.test.ts --run
+```
 
-## Key Achievements Validated
+### Run with Output Limiting
 
-1. **Tool Consolidation**: Successfully reduced from 40+ tools to exactly 12 consolidated tools
-2. **MCP Compliance**: Full compliance with MCP specification 2025-06-18
-3. **Multi-Transport Support**: Concurrent stdio and HTTP transport operation
-4. **ChatGPT Optimization**: Enhanced metadata and structured content support
-5. **Response Format**: Proper MCP response format with content/structuredContent separation
-6. **Error Handling**: Robust error handling across all transport layers
-7. **Performance**: HTTP transport handles concurrent requests efficiently
-8. **Streaming**: Server-Sent Events support for real-time communication
+```bash
+npx vitest tests/integration/transport-simple.test.ts --run 2>&1 | head -150
+```
 
-## Requirements Coverage
+## Test Configuration
 
-The tests validate all requirements from the specification:
+Tests are configured in `vitest.config.ts` with:
 
-- **Requirements 1.1-1.3**: Tool consolidation and count reduction ✅
-- **Requirements 2.1-2.3**: Clear tool purposes and documentation ✅
-- **Requirements 3.1-3.3**: Simplified architecture ✅
-- **Requirements 4.1-4.4**: Quick verification and compilation ✅
-- **Requirements 5.1-5.5**: ChatGPT structured content ✅
-- **Requirements 6.1-6.5**: MCP compliance with ChatGPT enhancements ✅
-- **Requirements 7.1-7.5**: Tools/list format and capabilities ✅
-- **Requirements 8.1-8.5**: MCP response format compliance ✅
-- **Requirements 9.1-9.5**: Stdio transport for Kiro ✅
-- **Requirements 10.1-10.5**: HTTP transport for ChatGPT ✅
-- **Requirements 11.1-11.5**: Multi-transport concurrent operation ✅
+- **Timeout**: 30 seconds for test execution
+- **Environment**: Node.js
+- **Pool**: Single-threaded for consistency
+- **Include**: Specific integration test patterns
+
+## Mock Environment
+
+Integration tests use mocked YouTrack API responses provided by `tests/helpers/mock-youtrack.ts`. This allows tests to run without a live YouTrack instance.
+
+## Structured Logging in Tests
+
+Tests create loggers with appropriate log levels to reduce noise:
+
+```typescript
+const logger = createLogger('MCPProtocol', LogLevel.ERROR);
+```
+
+This ensures only errors are logged during test execution, making test output cleaner and easier to read.
+
+## Best Practices
+
+1. **Use Configuration Constants**: Always import and use constants from `src/config/constants.ts` instead of hardcoding values.
+
+2. **Test Isolation**: Each test should be independent and not rely on state from other tests.
+
+3. **Cleanup**: Use `afterEach` hooks to clean up resources (stop transports, restore mocks).
+
+4. **Minimal Logging**: Use ERROR or WARN log levels in tests to reduce noise.
+
+5. **Timeout Handling**: Use appropriate timeouts for async operations to prevent hanging tests.
+
+6. **Error Testing**: Test both success and failure paths, including edge cases.
+
+## Coverage
+
+Integration tests cover:
+
+- ✅ MCP protocol compliance
+- ✅ Transport layer functionality (HTTP, stdio)
+- ✅ Tool registration and execution
+- ✅ Error handling and validation
+- ✅ Retry logic with exponential backoff
+- ✅ Structured logging
+- ✅ Configuration module integration
+- ✅ Response format validation
+- ✅ Pagination and cursor handling
+- ✅ Concurrent request handling
+
+## Future Improvements
+
+- Add tests for WebSocket transport when implemented
+- Add performance benchmarks
+- Add load testing for concurrent requests
+- Add integration tests with real YouTrack instance (optional)
+- Add tests for configuration validation

@@ -119,3 +119,7 @@ temp-*.js
 
 # Kiro IDE files (project-specific IDE configuration)
 .kiro/
+
+# Helper scripts for smoke tests
+
+scripts/

@@ -4,6 +4,7 @@
 export * from "./types.js";
 export * from "./client.js";
 export * from "./query-builder.js";
+export * from "./retry.js";
 
 // API modules
 export * as Issues from "./issues.js";

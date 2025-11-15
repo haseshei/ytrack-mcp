@@ -8,6 +8,7 @@ import {
   validateTaskHierarchy,
   throwIfInvalid,
 } from "../../youtrack/validation/hierarchy-validation.js";
+import { VALIDATION } from "../../config/index.js";
 
 registerTool(
   "createTaskHierarchy",
@@ -40,13 +41,13 @@ RESULTS: Returns detailed information about created tasks, successful/failed hie
           summary: {
             type: "string",
             description: "The task TITLE/HEADLINE - this is what appears in task lists (e.g., 'Implement authentication', 'Setup database'). Note: In YouTrack's API, the title field is called 'summary'.",
-            minLength: 1,
-            maxLength: 255,
+            minLength: VALIDATION.MIN_SUMMARY_LENGTH,
+            maxLength: VALIDATION.MAX_SUMMARY_LENGTH,
           },
           description: {
             type: "string",
             description: "The detailed BODY TEXT of the task - full explanation, requirements, acceptance criteria, implementation notes, etc. This is optional and separate from the title/summary.",
-            maxLength: 32768,
+            maxLength: VALIDATION.MAX_DESCRIPTION_LENGTH,
           },
           type: {
             type: "string",

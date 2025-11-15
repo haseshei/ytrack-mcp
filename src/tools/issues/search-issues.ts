@@ -3,6 +3,7 @@
 import { registerTool } from "../registry.js";
 import * as Issues from "../../youtrack/issues.js";
 import { YouTrackQueryBuilder } from "../../youtrack/query-builder.js";
+import { LIMITS } from "../../config/index.js";
 
 registerTool(
   "searchIssues",
@@ -32,8 +33,8 @@ registerTool(
     recent: {
       type: "integer",
       description: "Show issues updated in last N days",
-      minimum: 1,
-      maximum: 365,
+      minimum: LIMITS.MIN_ISSUE_LIMIT,
+      maximum: LIMITS.MAX_RECENT_DAYS,
       required: false
     },
     unresolved: {
@@ -49,13 +50,13 @@ registerTool(
     limit: {
       type: "integer",
       description: "Maximum number of issues to return",
-      default: 50,
-      minimum: 1,
-      maximum: 200,
+      default: LIMITS.DEFAULT_ISSUE_LIMIT,
+      minimum: LIMITS.MIN_ISSUE_LIMIT,
+      maximum: LIMITS.MAX_ISSUE_LIMIT,
       required: false
     }
   },
-  async ({ query, project, assignee, state, recent, unresolved, overdue, limit = 50 }) => {
+  async ({ query, project, assignee, state, recent, unresolved, overdue, limit = LIMITS.DEFAULT_ISSUE_LIMIT }) => {
     // If raw query provided, use it directly
     if (query) {
       return Issues.searchIssues(query);

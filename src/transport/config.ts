@@ -6,13 +6,14 @@ import {
   LogLevel,
   TransportConfig
 } from "./interfaces.js";
+import { TIMEOUTS, BUFFER_SIZES, NETWORK, RATE_LIMIT, VALIDATION } from "../config/index.js";
 
 // Default configurations for different transport types
 export const DEFAULT_STDIO_CONFIG: StdioTransportConfig = {
   enabled: true,
-  timeout: 30000, // 30 seconds
+  timeout: TIMEOUTS.DEFAULT_OPERATION,
   encoding: 'utf8',
-  bufferSize: 1024 * 1024, // 1MB
+  bufferSize: BUFFER_SIZES.STDIO_DEFAULT,
   logging: {
     enabled: true,
     level: LogLevel.INFO,
@@ -23,10 +24,10 @@ export const DEFAULT_STDIO_CONFIG: StdioTransportConfig = {
 
 export const DEFAULT_HTTP_CONFIG: HTTPTransportConfig = {
   enabled: true,
-  port: 3000,
-  host: "0.0.0.0",
-  timeout: 30000, // 30 seconds
-  maxConnections: 100,
+  port: NETWORK.DEFAULT_HTTP_PORT,
+  host: NETWORK.DEFAULT_HTTP_HOST,
+  timeout: TIMEOUTS.DEFAULT_OPERATION,
+  maxConnections: NETWORK.MAX_HTTP_CONNECTIONS,
   cors: {
     enabled: true,
     origin: '*',
@@ -37,12 +38,12 @@ export const DEFAULT_HTTP_CONFIG: HTTPTransportConfig = {
   streaming: {
     enabled: false,
     keepAlive: true,
-    heartbeatInterval: 30000 // 30 seconds
+    heartbeatInterval: NETWORK.HEARTBEAT_INTERVAL
   },
   rateLimit: {
     enabled: false,
-    windowMs: 60000, // 1 minute
-    maxRequests: 100
+    windowMs: RATE_LIMIT.WINDOW_MS,
+    maxRequests: RATE_LIMIT.MAX_REQUESTS
   },
   logging: {
     enabled: true,
@@ -209,27 +210,27 @@ export class TransportConfigBuilder {
   
   // Validate configuration
   static validateConfig(config: TransportConfig, transportName: string): void {
-    if (config.timeout && config.timeout < 1000) {
-      throw new Error(`${transportName}: timeout must be at least 1000ms`);
+    if (config.timeout && config.timeout < VALIDATION.MIN_TIMEOUT_MS) {
+      throw new Error(`${transportName}: timeout must be at least ${VALIDATION.MIN_TIMEOUT_MS}ms`);
     }
     
-    if (config.maxConnections && config.maxConnections < 1) {
-      throw new Error(`${transportName}: maxConnections must be at least 1`);
+    if (config.maxConnections && config.maxConnections < VALIDATION.MIN_PORT) {
+      throw new Error(`${transportName}: maxConnections must be at least ${VALIDATION.MIN_PORT}`);
     }
     
     // HTTP-specific validation
     if ('port' in config) {
       const httpConfig = config as HTTPTransportConfig;
-      if (httpConfig.port < 1 || httpConfig.port > 65535) {
-        throw new Error(`${transportName}: port must be between 1 and 65535`);
+      if (httpConfig.port < VALIDATION.MIN_PORT || httpConfig.port > VALIDATION.MAX_PORT) {
+        throw new Error(`${transportName}: port must be between ${VALIDATION.MIN_PORT} and ${VALIDATION.MAX_PORT}`);
       }
     }
     
     // Stdio-specific validation
     if ('bufferSize' in config) {
       const stdioConfig = config as StdioTransportConfig;
-      if (stdioConfig.bufferSize && stdioConfig.bufferSize < 1024) {
-        throw new Error(`${transportName}: bufferSize must be at least 1024 bytes`);
+      if (stdioConfig.bufferSize && stdioConfig.bufferSize < VALIDATION.MIN_BUFFER_SIZE) {
+        throw new Error(`${transportName}: bufferSize must be at least ${VALIDATION.MIN_BUFFER_SIZE} bytes`);
       }
     }
   }
@@ -245,15 +246,15 @@ export const ENV_VARS_DOCUMENTATION = {
   LOG_RESPONSES: "Log response bodies (default: false)",
   
   // Stdio Transport
-  STDIO_TIMEOUT: "Stdio operation timeout in milliseconds (default: 30000)",
-  STDIO_BUFFER_SIZE: "Stdio buffer size in bytes (default: 1048576)",
+  STDIO_TIMEOUT: `Stdio operation timeout in milliseconds (default: ${TIMEOUTS.DEFAULT_OPERATION})`,
+  STDIO_BUFFER_SIZE: `Stdio buffer size in bytes (default: ${BUFFER_SIZES.STDIO_DEFAULT})`,
   STDIO_ENCODING: "Stdio encoding (default: utf8)",
   
   // HTTP Transport
-  HTTP_PORT: "HTTP server port (default: 3000)",
-  HTTP_HOST: "HTTP server host (default: 0.0.0.0)",
-  HTTP_TIMEOUT: "HTTP operation timeout in milliseconds (default: 30000)",
-  HTTP_MAX_CONNECTIONS: "Maximum concurrent HTTP connections (default: 100)",
+  HTTP_PORT: `HTTP server port (default: ${NETWORK.DEFAULT_HTTP_PORT})`,
+  HTTP_HOST: `HTTP server host (default: ${NETWORK.DEFAULT_HTTP_HOST})`,
+  HTTP_TIMEOUT: `HTTP operation timeout in milliseconds (default: ${TIMEOUTS.DEFAULT_OPERATION})`,
+  HTTP_MAX_CONNECTIONS: `Maximum concurrent HTTP connections (default: ${NETWORK.MAX_HTTP_CONNECTIONS})`,
   
   // CORS
   CORS_ORIGIN: "CORS allowed origins, comma-separated or * (default: *)",
@@ -262,12 +263,12 @@ export const ENV_VARS_DOCUMENTATION = {
   
   // Streaming
   STREAMING_ENABLED: "Enable HTTP streaming support (default: false)",
-  STREAMING_HEARTBEAT: "Streaming heartbeat interval in milliseconds (default: 30000)",
+  STREAMING_HEARTBEAT: `Streaming heartbeat interval in milliseconds (default: ${NETWORK.HEARTBEAT_INTERVAL})`,
   
   // Rate Limiting
   RATE_LIMIT_ENABLED: "Enable HTTP rate limiting (default: false)",
-  RATE_LIMIT_WINDOW: "Rate limit window in milliseconds (default: 60000)",
-  RATE_LIMIT_MAX: "Maximum requests per window (default: 100)"
+  RATE_LIMIT_WINDOW: `Rate limit window in milliseconds (default: ${RATE_LIMIT.WINDOW_MS})`,
+  RATE_LIMIT_MAX: `Maximum requests per window (default: ${RATE_LIMIT.MAX_REQUESTS})`
 };
 
 // Configuration presets for different deployment scenarios
@@ -286,7 +287,7 @@ export const CONFIG_PRESETS = {
     
     http: {
       ...DEFAULT_HTTP_CONFIG,
-      port: 3000,
+      port: NETWORK.DEFAULT_HTTP_PORT,
       cors: {
         enabled: true,
         origin: '*',
@@ -297,7 +298,7 @@ export const CONFIG_PRESETS = {
       streaming: {
         enabled: true,
         keepAlive: true,
-        heartbeatInterval: 30000
+        heartbeatInterval: NETWORK.HEARTBEAT_INTERVAL
       },
       logging: {
         enabled: true,
@@ -322,8 +323,8 @@ export const CONFIG_PRESETS = {
     
     http: {
       ...DEFAULT_HTTP_CONFIG,
-      port: 3000,
-      maxConnections: 200,
+      port: NETWORK.DEFAULT_HTTP_PORT,
+      maxConnections: VALIDATION.MAX_HTTP_CONNECTIONS,
       cors: {
         enabled: true,
         origin: process.env.CORS_ORIGIN?.split(',') || ['https://chatgpt.com'],
@@ -334,12 +335,12 @@ export const CONFIG_PRESETS = {
       streaming: {
         enabled: true,
         keepAlive: true,
-        heartbeatInterval: 60000
+        heartbeatInterval: RATE_LIMIT.WINDOW_MS // 1 minute for production
       },
       rateLimit: {
         enabled: true,
-        windowMs: 60000,
-        maxRequests: 100
+        windowMs: RATE_LIMIT.WINDOW_MS,
+        maxRequests: RATE_LIMIT.MAX_REQUESTS
       },
       logging: {
         enabled: true,
@@ -367,7 +368,7 @@ export const CONFIG_PRESETS = {
   chatgptOnly: {
     http: {
       ...DEFAULT_HTTP_CONFIG,
-      port: 3000,
+      port: NETWORK.DEFAULT_HTTP_PORT,
       cors: {
         enabled: true,
         origin: ['https://chatgpt.com', 'https://chat.openai.com'],
@@ -378,7 +379,7 @@ export const CONFIG_PRESETS = {
       streaming: {
         enabled: true,
         keepAlive: true,
-        heartbeatInterval: 30000
+        heartbeatInterval: NETWORK.HEARTBEAT_INTERVAL
       },
       logging: {
         enabled: true,

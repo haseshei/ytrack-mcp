@@ -8,8 +8,10 @@ import {
   throwIfInvalid,
   type ProjectCapabilities,
 } from "./validation/hierarchy-validation.js";
+import { createLogger, LogLevel } from "../logging/logger.js";
 
 const client = () => getYouTrackClient();
+const logger = createLogger('BulkOperations', LogLevel.INFO);
 
 // Task hierarchy item interface
 export interface TaskHierarchyItem {
@@ -254,10 +256,15 @@ export async function createTaskHierarchy(
             }
           });
           linkSuccess = true;
-          console.log(`✅ Created subtask link: ${childIssue.idReadable} is subtask of ${parentIssue.idReadable}`);
+          logger.info('Created subtask link', { 
+            child: childIssue.idReadable, 
+            parent: parentIssue.idReadable 
+          });
         }
       } catch (linkError) {
-        console.warn(`Failed to create subtask link: ${linkError instanceof Error ? linkError.message : String(linkError)}`);
+        logger.warn('Failed to create subtask link', {
+          error: linkError instanceof Error ? linkError.message : String(linkError)
+        });
         
         // Fallback: Try using issue links API (older method)
         try {
@@ -269,9 +276,11 @@ export async function createTaskHierarchy(
             }
           });
           linkSuccess = true;
-          console.log(`✅ Created subtask link via links API: ${childId} is subtask of ${parentId}`);
+          logger.info('Created subtask link via links API', { child: childId, parent: parentId });
         } catch (fallbackError) {
-          console.warn(`Fallback link creation also failed: ${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
+          logger.warn('Fallback link creation also failed', {
+            error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+          });
         }
       }
       
@@ -280,7 +289,7 @@ export async function createTaskHierarchy(
         if (!result.configurationIssues.missingFields.includes('parent-child relationships')) {
           result.configurationIssues.missingFields.push('parent-child relationships');
         }
-        console.warn(`Could not establish parent-child relationship between ${childId} and ${parentId}`);
+        logger.warn('Could not establish parent-child relationship', { child: childId, parent: parentId });
       }
       
       // Track hierarchy relationship
@@ -298,7 +307,11 @@ export async function createTaskHierarchy(
       
     } catch (error) {
       // Log hierarchy link failure but don't fail the entire operation
-      console.warn(`Failed to link ${childId} to parent ${parentId}:`, error);
+      logger.warn('Failed to link child to parent', {
+        child: childId,
+        parent: parentId,
+        error: error instanceof Error ? error.message : String(error)
+      });
     }
   }
 

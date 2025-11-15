@@ -17,7 +17,23 @@ import {
   YouTrackErrorHandler
 } from "../error-handling.js";
 
-// Schema generation from TypeScript interfaces
+/**
+ * Generate a Zod validation schema from tool parameter definitions.
+ * 
+ * Converts tool parameter definitions into a Zod schema for runtime validation.
+ * Supports string, number, integer, boolean, and array types with constraints.
+ * 
+ * @param params - Tool parameter definitions
+ * @returns A Zod schema for validating tool inputs
+ * 
+ * @example
+ * ```typescript
+ * const schema = generateZodSchema({
+ *   issueId: { type: 'string', required: true, description: 'Issue ID' },
+ *   limit: { type: 'integer', required: false, default: 50, minimum: 1, maximum: 200 }
+ * });
+ * ```
+ */
 export function generateZodSchema(params: Record<string, ToolParam>): z.ZodSchema {
   const shape: Record<string, z.ZodTypeAny> = {};
   
@@ -82,7 +98,25 @@ export function generateZodSchema(params: Record<string, ToolParam>): z.ZodSchem
   return z.object(shape);
 }
 
-// Generate MCP input schema from tool parameters
+/**
+ * Generate an MCP-compliant JSON Schema from tool parameter definitions.
+ * 
+ * Converts tool parameter definitions into a JSON Schema that conforms to the
+ * MCP protocol specification. Includes type information, descriptions, constraints,
+ * and required field lists.
+ * 
+ * @param params - Tool parameter definitions
+ * @returns A JSON Schema object for MCP tool input validation
+ * 
+ * @example
+ * ```typescript
+ * const schema = generateMcpSchema({
+ *   query: { type: 'string', required: true, description: 'Search query' },
+ *   limit: { type: 'integer', default: 50, minimum: 1, maximum: 200 }
+ * });
+ * // Returns: { type: 'object', properties: {...}, required: ['query'], ... }
+ * ```
+ */
 export function generateMcpSchema(params: Record<string, ToolParam>): any {
   const properties: Record<string, any> = {};
   const required: string[] = [];
@@ -168,7 +202,12 @@ export function generateMcpSchema(params: Record<string, ToolParam>): any {
   };
 }
 
-// Enhanced tool definition with MCP compliance
+/**
+ * Enhanced tool definition with MCP-specific metadata.
+ * 
+ * Extends the base tool definition with additional metadata for MCP protocol
+ * compliance and ChatGPT optimizations.
+ */
 export interface EnhancedToolDefinition extends ToolDefinition {
   mcpMetadata?: {
     title?: string;
@@ -180,15 +219,67 @@ export interface EnhancedToolDefinition extends ToolDefinition {
   };
 }
 
-// Tool registration system
+/**
+ * Tool registration system for managing MCP tools and their schemas.
+ * 
+ * The ToolRegistry maintains a collection of tools organized by category,
+ * generates validation schemas, and provides MCP-compliant tool descriptors.
+ * It also wraps tool handlers with response transformation and validation.
+ * 
+ * @example
+ * ```typescript
+ * const registry = new ToolRegistry();
+ * registry.registerCategory('issues', 'Issue management tools');
+ * registry.registerTool({
+ *   name: 'searchIssues',
+ *   description: 'Search for issues',
+ *   category: 'issues',
+ *   params: { query: { type: 'string', required: true } },
+ *   handler: async (args) => { ... }
+ * });
+ * ```
+ */
 export class ToolRegistry {
   private categories: Map<string, ToolCategory> = new Map();
   private tools: Map<string, EnhancedToolDefinition> = new Map();
   
+  /**
+   * Register a tool category.
+   * 
+   * Categories are used to organize tools logically. Tools must be registered
+   * to an existing category.
+   * 
+   * @param name - Category name
+   * @param description - Category description
+   * 
+   * @example
+   * ```typescript
+   * registry.registerCategory('issues', 'Tools for managing YouTrack issues');
+   * ```
+   */
   registerCategory(name: string, description: string): void {
     this.categories.set(name, { name, description, tools: [] });
   }
   
+  /**
+   * Register a tool in the registry.
+   * 
+   * Adds a tool to the registry and associates it with its category.
+   * The tool's category must be registered before registering the tool.
+   * 
+   * @param tool - The tool definition to register
+   * 
+   * @example
+   * ```typescript
+   * registry.registerTool({
+   *   name: 'searchIssues',
+   *   description: 'Search for issues',
+   *   category: 'issues',
+   *   params: { query: { type: 'string', required: true } },
+   *   handler: async (args) => { ... }
+   * });
+   * ```
+   */
   registerTool(tool: EnhancedToolDefinition): void {
     this.tools.set(tool.name, tool);
     
@@ -199,24 +290,60 @@ export class ToolRegistry {
     }
   }
   
+  /**
+   * Get a tool by name.
+   * 
+   * @param name - The tool name
+   * @returns The tool definition, or undefined if not found
+   */
   getTool(name: string): EnhancedToolDefinition | undefined {
     return this.tools.get(name);
   }
   
+  /**
+   * Get all registered tools.
+   * 
+   * @returns Array of all tool definitions
+   */
   getAllTools(): EnhancedToolDefinition[] {
     return Array.from(this.tools.values());
   }
   
+  /**
+   * Get all tools in a specific category.
+   * 
+   * @param categoryName - The category name
+   * @returns Array of tools in the category, or empty array if category not found
+   */
   getToolsByCategory(categoryName: string): EnhancedToolDefinition[] {
     const category = this.categories.get(categoryName);
     return category ? category.tools : [];
   }
   
+  /**
+   * Get all registered categories.
+   * 
+   * @returns Array of all tool categories
+   */
   getCategories(): ToolCategory[] {
     return Array.from(this.categories.values());
   }
   
-  // Generate tools object for MCP server with response transformation
+  /**
+   * Generate tools object for MCP server with response transformation.
+   * 
+   * Creates a record mapping tool names to their Zod schemas and wrapped handlers.
+   * The handlers are wrapped to provide automatic MCP response transformation,
+   * validation, and error handling.
+   * 
+   * @returns Record mapping tool names to tool objects with input schema and handler
+   * 
+   * @example
+   * ```typescript
+   * const tools = registry.generateToolsObject();
+   * // Returns: { searchIssues: { input: ZodSchema, handler: Function }, ... }
+   * ```
+   */
   generateToolsObject(): Record<string, any> {
     const result: Record<string, any> = {};
     
@@ -230,7 +357,20 @@ export class ToolRegistry {
     return result;
   }
   
-  // Generate enhanced MCP tool schemas with ChatGPT optimizations
+  /**
+   * Generate enhanced MCP tool schemas with ChatGPT optimizations.
+   * 
+   * Creates MCP-compliant tool descriptors with input/output schemas,
+   * annotations, and OpenAI-specific metadata for optimal ChatGPT integration.
+   * 
+   * @returns Record mapping tool names to enhanced MCP tool descriptors
+   * 
+   * @example
+   * ```typescript
+   * const schemas = registry.generateMcpSchemas();
+   * // Returns: { searchIssues: { name, description, inputSchema, outputSchema, ... }, ... }
+   * ```
+   */
   generateMcpSchemas(): Record<string, EnhancedMCPToolDescriptor> {
     const result: Record<string, EnhancedMCPToolDescriptor> = {};
     
@@ -258,7 +398,19 @@ export class ToolRegistry {
     return result;
   }
 
-  // Wrap tool handler to return MCP-compliant responses with enhanced validation
+  /**
+   * Wrap a tool handler to return MCP-compliant responses with enhanced validation.
+   * 
+   * This wrapper provides:
+   * - Parameter validation using tool schema
+   * - Execution of the tool handler
+   * - Output validation
+   * - MCP response transformation
+   * - Error handling and transformation
+   * 
+   * @param tool - The tool definition
+   * @returns A wrapped handler function that returns MCP responses
+   */
   private wrapHandlerWithMCPResponse(tool: EnhancedToolDefinition) {
     return async (args: any): Promise<MCPToolResponse> => {
       try {
@@ -320,7 +472,16 @@ export class ToolRegistry {
     };
   }
 
-  // Enhanced parameter validation for tools
+  /**
+   * Enhanced parameter validation for tools.
+   * 
+   * Validates tool parameters against the tool's parameter definitions,
+   * checking required fields, type constraints, and YouTrack-specific rules.
+   * 
+   * @param args - The arguments to validate
+   * @param tool - The tool definition containing parameter constraints
+   * @throws {MCPError} If validation fails
+   */
   private validateToolParameters(args: any, tool: EnhancedToolDefinition): void {
     // Validate required parameters
     const requiredFields = Object.entries(tool.params)
@@ -349,7 +510,15 @@ export class ToolRegistry {
     ParameterValidator.validateYouTrackParams(args, tool.name);
   }
 
-  // Generate OpenAI-specific metadata for tools
+  /**
+   * Generate OpenAI-specific metadata for tools.
+   * 
+   * Creates metadata fields used by ChatGPT for displaying tool invocation
+   * status and managing tool interactions.
+   * 
+   * @param tool - The tool definition
+   * @returns OpenAI metadata object
+   */
   private generateOpenAIMetadata(tool: EnhancedToolDefinition): OpenAIToolMetadata {
     const metadata: OpenAIToolMetadata = {
       "openai/toolInvocation/invoking": this.getInvokingMessage(tool.name),
@@ -362,7 +531,14 @@ export class ToolRegistry {
     return metadata;
   }
 
-  // Generate invoking messages for different tool types
+  /**
+   * Generate invoking messages for different tool types.
+   * 
+   * Returns a user-friendly message to display while a tool is being invoked.
+   * 
+   * @param toolName - The name of the tool
+   * @returns A message describing the tool invocation
+   */
   private getInvokingMessage(toolName: string): string {
     const messages: Record<string, string> = {
       searchIssues: "Searching issues...",
@@ -381,7 +557,14 @@ export class ToolRegistry {
     return messages[toolName] || `Executing ${toolName}...`;
   }
 
-  // Generate invoked messages for different tool types
+  /**
+   * Generate invoked messages for different tool types.
+   * 
+   * Returns a user-friendly message to display after a tool has completed.
+   * 
+   * @param toolName - The name of the tool
+   * @returns A message describing the tool completion
+   */
   private getInvokedMessage(toolName: string): string {
     const messages: Record<string, string> = {
       searchIssues: "Found issues",
@@ -400,7 +583,15 @@ export class ToolRegistry {
     return messages[toolName] || `${toolName} completed`;
   }
 
-  // Determine if a tool is read-only
+  /**
+   * Determine if a tool is read-only.
+   * 
+   * Read-only tools do not modify data and can be safely called without
+   * side effects.
+   * 
+   * @param toolName - The name of the tool
+   * @returns true if the tool is read-only, false otherwise
+   */
   private isReadOnlyTool(toolName: string): boolean {
     const readOnlyTools = [
       'searchIssues', 'getIssue', 'listProjects', 'getProject', 
@@ -410,10 +601,44 @@ export class ToolRegistry {
   }
 }
 
-// Singleton registry
+/**
+ * Singleton tool registry instance.
+ * 
+ * This is the global registry used throughout the application.
+ * All tools should be registered to this instance.
+ */
 export const toolRegistry = new ToolRegistry();
 
-// Helper function to register a tool with less boilerplate and MCP metadata
+/**
+ * Helper function to register a tool with less boilerplate and MCP metadata.
+ * 
+ * This is a convenience function that simplifies tool registration by providing
+ * a cleaner API and automatic MCP metadata handling.
+ * 
+ * @param name - Tool name (must be unique)
+ * @param description - Tool description for documentation
+ * @param category - Category name (must be registered first)
+ * @param params - Tool parameter definitions
+ * @param handler - Async function that implements the tool logic
+ * @param options - Optional configuration including dangerous flag and MCP metadata
+ * 
+ * @example
+ * ```typescript
+ * registerTool(
+ *   'searchIssues',
+ *   'Search for YouTrack issues',
+ *   'issues',
+ *   {
+ *     query: { type: 'string', required: true, description: 'Search query' },
+ *     limit: { type: 'integer', default: 50, minimum: 1, maximum: 200 }
+ *   },
+ *   async (args) => {
+ *     return await youtrackClient.searchIssues(args.query, args.limit);
+ *   },
+ *   { title: 'Search Issues', annotations: { readOnlyHint: true } }
+ * );
+ * ```
+ */
 export function registerTool(
   name: string,
   description: string,

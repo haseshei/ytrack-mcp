@@ -15,6 +15,8 @@ import {
   ConnectionInfo
 } from "./interfaces.js";
 import { BaseTransport } from "./base-transport.js";
+import { TIMEOUTS, BUFFER_SIZES, NETWORK, HTTP_STATUS, JSONRPC_ERRORS, TIME } from "../config/index.js";
+import { Logger } from "../logging/logger.js";
 
 // HTTP transport for JSON-RPC 2.0 over HTTP with streaming support
 export class HTTPTransport extends BaseTransport {
@@ -25,9 +27,10 @@ export class HTTPTransport extends BaseTransport {
   
   constructor(
     config: HTTPTransportConfig,
-    events: TransportEvents = {}
+    events: TransportEvents = {},
+    logger?: Logger
   ) {
-    super("http", TransportType.HTTP, config, events);
+    super("http", TransportType.HTTP, config, events, logger);
     
     this.app = express();
     this.setupMiddleware();
@@ -61,9 +64,9 @@ export class HTTPTransport extends BaseTransport {
             TransportErrorType.TIMEOUT,
             this.name
           ));
-        }, this.config.timeout || 10000);
+        }, this.config.timeout || TIMEOUTS.HTTP_SERVER_START);
         
-        this.server!.listen(httpConfig.port, httpConfig.host || '0.0.0.0', () => {
+        this.server!.listen(httpConfig.port, httpConfig.host || NETWORK.DEFAULT_HTTP_HOST, () => {
           clearTimeout(timeout);
           resolve();
         });
@@ -76,7 +79,7 @@ export class HTTPTransport extends BaseTransport {
       
       this.markStarted();
       
-      this.log(LogLevel.INFO, `HTTP transport started on ${httpConfig.host || '0.0.0.0'}:${httpConfig.port}`);
+      this.logger.info(`HTTP transport started on ${httpConfig.host || NETWORK.DEFAULT_HTTP_HOST}:${httpConfig.port}`);
       
     } catch (error) {
       throw new TransportError(
@@ -108,7 +111,7 @@ export class HTTPTransport extends BaseTransport {
               TransportErrorType.TIMEOUT,
               this.name
             ));
-          }, this.config.timeout || 5000);
+          }, this.config.timeout || TIMEOUTS.SHUTDOWN);
           
           this.server!.close((error) => {
             clearTimeout(timeout);
@@ -123,7 +126,7 @@ export class HTTPTransport extends BaseTransport {
       
       this.markStopped();
       
-      this.log(LogLevel.INFO, "HTTP transport stopped");
+      this.logger.info("HTTP transport stopped");
       
     } catch (error) {
       this.handleError(error);
@@ -133,7 +136,7 @@ export class HTTPTransport extends BaseTransport {
   public async sendResponse(response: MCPResponse): Promise<void> {
     // HTTP transport sends responses directly in request handlers
     // This method is called by base transport but actual sending happens in route handlers
-    this.log(LogLevel.DEBUG, `Response prepared for HTTP transport`, { 
+    this.logger.debug(`Response prepared for HTTP transport`, { 
       responseId: response.id,
       hasResult: !!response.result,
       hasError: !!response.error
@@ -143,7 +146,7 @@ export class HTTPTransport extends BaseTransport {
   public async sendNotification(notification: MCPMessage): Promise<void> {
     // HTTP transport doesn't support server-initiated notifications
     // Notifications are typically sent via streaming endpoints or webhooks
-    this.log(LogLevel.DEBUG, `Notification prepared for HTTP transport`, { 
+    this.logger.debug(`Notification prepared for HTTP transport`, { 
       method: notification.method
     });
     
@@ -161,7 +164,7 @@ export class HTTPTransport extends BaseTransport {
     const httpConfig = this.config as HTTPTransportConfig;
     
     // Request parsing
-    this.app.use(express.json({ limit: "2mb" }));
+    this.app.use(express.json({ limit: BUFFER_SIZES.HTTP_BODY }));
     this.app.use(express.urlencoded({ extended: true }));
     
     // CORS configuration
@@ -174,7 +177,7 @@ export class HTTPTransport extends BaseTransport {
       };
       
       this.app.use(cors(corsOptions));
-      this.log(LogLevel.DEBUG, "CORS enabled", corsOptions);
+      this.logger.debug("CORS enabled", corsOptions);
     }
     
     // Request logging middleware
@@ -182,14 +185,14 @@ export class HTTPTransport extends BaseTransport {
       this.app.use((req, res, next) => {
         const connectionId = this.getConnectionId(req);
         
-        this.log(LogLevel.DEBUG, `${req.method} ${req.url}`, {
+        this.logger.debug(`${req.method} ${req.url}`, {
           connectionId,
           userAgent: req.get('User-Agent'),
           contentType: req.get('Content-Type')
         });
         
         if (this.config.logging?.includeRequestBody && req.body) {
-          this.log(LogLevel.DEBUG, `Request body: ${JSON.stringify(req.body)}`, { connectionId });
+          this.logger.debug(`Request body: ${JSON.stringify(req.body)}`, { connectionId });
         }
         
         next();
@@ -204,7 +207,8 @@ export class HTTPTransport extends BaseTransport {
         res.setHeader('Connection', 'keep-alive');
         
         if (httpConfig.streaming?.keepAlive) {
-          res.setHeader('Keep-Alive', 'timeout=30');
+          const keepAliveTimeout = Math.floor(NETWORK.HEARTBEAT_INTERVAL / TIME.MS_PER_SECOND);
+          res.setHeader('Keep-Alive', `timeout=${keepAliveTimeout}`);
         }
         
         next();
@@ -277,15 +281,15 @@ export class HTTPTransport extends BaseTransport {
         
         // Handle notifications (no response needed)
         if (message.id === undefined) {
-          this.log(LogLevel.DEBUG, "Notification processed, sending 204", { connectionId });
-          return res.status(204).send();
+          this.logger.debug("Notification processed, sending 204", { connectionId });
+          return res.status(HTTP_STATUS.NO_CONTENT).send();
         }
         
         // Send JSON-RPC response
         this.stats.messagesSent++;
         
         if (this.config.logging?.enabled && this.config.logging.includeResponseBody) {
-          this.log(LogLevel.DEBUG, `Response: ${JSON.stringify(response)}`, { connectionId });
+          this.logger.debug(`Response: ${JSON.stringify(response)}`, { connectionId });
         }
         
         // Trigger response event
@@ -305,14 +309,14 @@ export class HTTPTransport extends BaseTransport {
       const httpConfig = this.config as HTTPTransportConfig;
       
       if (!httpConfig.streaming?.enabled) {
-        res.status(404).json({ error: 'Streaming not enabled' });
+        res.status(HTTP_STATUS.NOT_FOUND).json({ error: 'Streaming not enabled' });
         return;
       }
       
       const connectionId = this.getConnectionId(req);
       
       // Set up Server-Sent Events
-      res.writeHead(200, {
+      res.writeHead(HTTP_STATUS.OK, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
@@ -413,18 +417,19 @@ export class HTTPTransport extends BaseTransport {
     
     // Create JSON-RPC error response
     const message = error instanceof Error ? error.message : String(error);
-    let code = -32000; // Server error
+    // Use type annotation to allow all JSONRPC error codes
+    let code: number = JSONRPC_ERRORS.SERVER_ERROR;
     
     if (error instanceof TransportError) {
       switch (error.type) {
         case TransportErrorType.INVALID_MESSAGE:
-          code = -32700; // Parse error
+          code = JSONRPC_ERRORS.PARSE_ERROR;
           break;
         case TransportErrorType.CONFIGURATION_ERROR:
-          code = -32601; // Method not found
+          code = JSONRPC_ERRORS.METHOD_NOT_FOUND;
           break;
         case TransportErrorType.TIMEOUT:
-          code = -32603; // Internal error
+          code = JSONRPC_ERRORS.INTERNAL_ERROR;
           break;
       }
     }
@@ -435,6 +440,6 @@ export class HTTPTransport extends BaseTransport {
       message
     );
     
-    res.status(200).json(errorResponse);
+    res.status(HTTP_STATUS.OK).json(errorResponse);
   }
 }

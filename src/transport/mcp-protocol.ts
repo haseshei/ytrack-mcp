@@ -8,8 +8,6 @@ import {
   TransportError,
   TransportErrorType
 } from "./interfaces.js";
-import { getToolsObject, getMcpSchemas } from "../tools/index.js";
-import { listResource, readResource } from "../resources.js";
 import { 
   MCPError, 
   ErrorType, 
@@ -17,23 +15,88 @@ import {
   ParameterValidator,
   YouTrackErrorHandler
 } from "../error-handling.js";
+import { LIMITS, JSONRPC_ERRORS } from "../config/index.js";
+import { Logger } from "../logging/logger.js";
+
+/**
+ * Tool registry interface for dependency injection.
+ * Provides access to registered tools and their schemas.
+ */
+export interface ToolRegistry {
+  /**
+   * Get the tools object containing all registered tool handlers.
+   * @returns Record mapping tool names to tool implementations
+   */
+  getToolsObject(): Record<string, any>;
+
+  /**
+   * Get MCP schemas for all registered tools.
+   * @returns Record mapping tool names to their MCP descriptors
+   */
+  getMcpSchemas(): Record<string, any>;
+}
+
+/**
+ * Dependencies required by the MCP Protocol Handler.
+ * Enables dependency injection for better testability.
+ */
+export interface MCPProtocolHandlerDependencies {
+  /** Tool registry providing access to registered tools */
+  toolRegistry: ToolRegistry;
+  /** Logger for structured logging */
+  logger: Logger;
+}
 
 // MCP Protocol handler that processes messages according to MCP specification
 export class MCPProtocolHandler {
-  private tools = getToolsObject();
-  private toolSchemas = getMcpSchemas();
+  private tools: Record<string, any>;
+  private toolSchemas: Record<string, any>;
   private notificationHandlers: Array<(notification: any) => void> = [];
+  private logger: Logger;
   
-  constructor() {
-    this.log(LogLevel.INFO, "MCP Protocol Handler initialized");
+  /**
+   * Creates a new MCP Protocol Handler with injected dependencies.
+   * 
+   * @param dependencies - The dependencies required by the protocol handler
+   */
+  constructor(dependencies: MCPProtocolHandlerDependencies) {
+    this.logger = dependencies.logger;
+    this.tools = dependencies.toolRegistry.getToolsObject();
+    this.toolSchemas = dependencies.toolRegistry.getMcpSchemas();
+    
+    this.logger.info("MCP Protocol Handler initialized");
   }
   
-  // Register notification handler for tools/list_changed events
+  /**
+   * Register a notification handler for tools/list_changed events.
+   * 
+   * Handlers will be called when the tool registry changes and a notification
+   * needs to be sent to connected clients.
+   * 
+   * @param handler - Callback function to handle notifications
+   * 
+   * @example
+   * ```typescript
+   * protocolHandler.onNotification((notification) => {
+   *   transport.sendNotification(notification);
+   * });
+   * ```
+   */
   public onNotification(handler: (notification: any) => void): void {
     this.notificationHandlers.push(handler);
   }
   
-  // Emit tools/list_changed notification when tool registry changes
+  /**
+   * Emit a tools/list_changed notification to all registered handlers.
+   * 
+   * This should be called whenever the tool registry is updated to notify
+   * clients that they should refresh their tool list.
+   * 
+   * @example
+   * ```typescript
+   * protocolHandler.emitToolsListChanged();
+   * ```
+   */
   public emitToolsListChanged(): void {
     const notification = {
       jsonrpc: "2.0",
@@ -41,35 +104,77 @@ export class MCPProtocolHandler {
       params: {}
     };
     
-    this.log(LogLevel.INFO, "Emitting tools/list_changed notification");
+    this.logger.info("Emitting tools/list_changed notification");
     
     for (const handler of this.notificationHandlers) {
       try {
         handler(notification);
       } catch (error) {
-        this.log(LogLevel.ERROR, `Error in notification handler: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.error(`Error in notification handler: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   }
   
-  // Refresh tool registry and emit change notification
-  public refreshToolRegistry(): void {
-    this.tools = getToolsObject();
-    this.toolSchemas = getMcpSchemas();
+  /**
+   * Refresh the tool registry with new tools and emit a change notification.
+   * 
+   * This updates the internal tool cache and notifies all connected clients
+   * that the tool list has changed.
+   * 
+   * @param toolRegistry - The updated tool registry
+   * 
+   * @example
+   * ```typescript
+   * const newRegistry = createUpdatedRegistry();
+   * protocolHandler.refreshToolRegistry(newRegistry);
+   * ```
+   */
+  public refreshToolRegistry(toolRegistry: ToolRegistry): void {
+    this.tools = toolRegistry.getToolsObject();
+    this.toolSchemas = toolRegistry.getMcpSchemas();
     this.emitToolsListChanged();
-    this.log(LogLevel.INFO, "Tool registry refreshed");
+    this.logger.info("Tool registry refreshed");
   }
   
-  // Main message handler that processes all MCP requests
+  /**
+   * Main message handler that processes all MCP protocol requests.
+   * 
+   * This is the entry point for all MCP messages. It validates the message format,
+   * routes to the appropriate handler, and returns a properly formatted MCP response.
+   * 
+   * @param message - The MCP message to process
+   * @returns A promise resolving to an MCP response
+   * 
+   * @throws {MCPError} If the message is invalid or processing fails
+   * 
+   * @example
+   * ```typescript
+   * const response = await protocolHandler.handleMessage({
+   *   jsonrpc: "2.0",
+   *   id: 1,
+   *   method: "tools/list",
+   *   params: {}
+   * });
+   * ```
+   */
   public async handleMessage(message: MCPMessage): Promise<MCPResponse> {
     try {
+      // Add null check for message object
+      if (!message || typeof message !== 'object') {
+        return this.createErrorResponse(
+          null,
+          JSONRPC_ERRORS.INVALID_REQUEST,
+          "Invalid message format: must be an object"
+        );
+      }
+      
       const { jsonrpc, id, method, params } = message;
       
       // Validate JSON-RPC format
       if (jsonrpc !== "2.0") {
         return this.createErrorResponse(
           id || null,
-          JSONRPCErrorCode.INVALID_REQUEST,
+          JSONRPC_ERRORS.INVALID_REQUEST,
           `Invalid jsonrpc version: ${jsonrpc}, expected: 2.0`
         );
       }
@@ -77,20 +182,20 @@ export class MCPProtocolHandler {
       if (!method || typeof method !== 'string') {
         return this.createErrorResponse(
           id || null,
-          JSONRPCErrorCode.INVALID_REQUEST,
+          JSONRPC_ERRORS.INVALID_REQUEST,
           "Missing or invalid method field"
         );
       }
       
-      this.log(LogLevel.DEBUG, `Processing MCP request: ${method}`, { id, hasParams: !!params });
+      this.logger.debug(`Processing MCP request: ${method}`, { id, hasParams: !!params });
       
       // Route to appropriate handler based on method
       const result = await this.routeMessage(method, params, id);
       
       // Handle notifications (no response needed)
       if (id === undefined) {
-        this.log(LogLevel.DEBUG, `Processed notification: ${method}`);
-        return { jsonrpc: "2.0" } as MCPResponse; // Special marker for notifications
+        this.logger.debug(`Processed notification: ${method}`);
+        return { jsonrpc: "2.0", result: null } as MCPResponse; // Special marker for notifications
       }
       
       return {
@@ -100,7 +205,7 @@ export class MCPProtocolHandler {
       };
       
     } catch (error) {
-      this.log(LogLevel.ERROR, `Error processing MCP message: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Error processing MCP message: ${error instanceof Error ? error.message : String(error)}`);
       
       // Handle MCP errors
       if (error instanceof MCPError) {
@@ -120,7 +225,7 @@ export class MCPProtocolHandler {
       // Handle other errors
       return this.createErrorResponse(
         message.id || null,
-        JSONRPCErrorCode.INTERNAL_ERROR,
+        JSONRPC_ERRORS.INTERNAL_ERROR,
         error instanceof Error ? error.message : String(error)
       );
     }
@@ -143,11 +248,9 @@ export class MCPProtocolHandler {
       case 'tools/call':
         return this.handleToolsCall(params);
         
-
-        
       case 'notifications/initialized':
         // This is a notification from the client that initialization is complete
-        this.log(LogLevel.DEBUG, "Client initialization complete");
+        this.logger.debug("Client initialization complete");
         return null; // No response for notifications
         
       default:
@@ -168,7 +271,7 @@ export class MCPProtocolHandler {
   }
   
   private async handleInitialize(params: any): Promise<any> {
-    this.log(LogLevel.INFO, "Handling initialize request", { 
+    this.logger.info("Handling initialize request", { 
       clientInfo: params?.clientInfo,
       protocolVersion: params?.protocolVersion 
     });
@@ -202,35 +305,68 @@ export class MCPProtocolHandler {
   
   private async handleToolsList(params: any): Promise<any> {
     const cursor = params?.cursor;
-    const limit = params?.limit || 100;
+    const limit = params?.limit || LIMITS.TOOLS_LIST_PAGE_SIZE;
     
-    this.log(LogLevel.DEBUG, `Listing tools`, { cursor, limit });
+    this.logger.debug(`Listing tools`, { cursor, limit });
     
     const toolEntries = Object.values(this.toolSchemas);
     
-    // Verify tool count is exactly 11 (consolidated tools requirement)
-    if (toolEntries.length !== 11) {
-      this.log(LogLevel.WARN, `Expected exactly 11 tools, but found ${toolEntries.length}`, {
-        toolNames: toolEntries.map(t => t.name)
-      });
+    // Add array length check before accessing toolEntries[0]
+    if (toolEntries.length === 0) {
+      this.logger.warn("No tools registered in the tool registry");
+      return {
+        tools: []
+      };
     }
     
-    // Handle pagination if cursor is provided
+    // Log tool count for monitoring
+    this.logger.debug(`Found ${toolEntries.length} registered tools`, {
+      toolNames: toolEntries.map(t => t?.name).filter(Boolean)
+    });
+    
+    // Pagination logic: MCP protocol supports cursor-based pagination for large tool lists
+    // The cursor is a string representation of the starting index for the next page
+    // This allows clients to fetch tools in chunks rather than all at once
+    //
+    // Example pagination flow:
+    // 1. Client requests tools/list with no cursor → returns tools 0-99, nextCursor="100"
+    // 2. Client requests tools/list with cursor="100" → returns tools 100-199, nextCursor="200"
+    // 3. Client requests tools/list with cursor="200" → returns tools 200-250, no nextCursor (end)
     let startIndex = 0;
     if (cursor) {
       const cursorIndex = parseInt(cursor, 10);
-      if (!isNaN(cursorIndex)) {
+      
+      // Validate cursor value with comprehensive checks:
+      // 1. Must be a valid number (not NaN)
+      // 2. Must be non-negative (no negative indices)
+      // 3. Must be within bounds (less than total tool count)
+      if (!isNaN(cursorIndex) && cursorIndex >= 0 && cursorIndex < toolEntries.length) {
+        // Valid cursor - use it as the starting index
         startIndex = cursorIndex;
+      } else if (!isNaN(cursorIndex) && cursorIndex < 0) {
+        // Negative index is invalid - log warning and start from beginning
+        this.logger.warn(`Invalid cursor value: ${cursor} (negative index not allowed)`);
+      } else if (!isNaN(cursorIndex) && cursorIndex >= toolEntries.length) {
+        // Cursor beyond end of list - log warning and start from beginning
+        this.logger.warn(`Invalid cursor value: ${cursor} (exceeds tool count ${toolEntries.length})`);
+      } else {
+        // Non-numeric cursor - log warning and start from beginning
+        this.logger.warn(`Invalid cursor format: ${cursor} (expected numeric value)`);
       }
     }
     
+    // Calculate the end index for this page
+    // Use Math.min to ensure we don't go past the end of the array
     const endIndex = Math.min(startIndex + limit, toolEntries.length);
+    
+    // Extract the tools for this page using array slicing
     const paginatedTools = toolEntries.slice(startIndex, endIndex);
     
-    // Validate ChatGPT-specific metadata in tool descriptors
+    // Validate ChatGPT-specific metadata in tool descriptors with null checks
     for (const tool of paginatedTools) {
-      if (!tool._meta) {
-        this.log(LogLevel.WARN, `Tool ${tool.name} missing _meta field for ChatGPT compatibility`);
+      // Add validation for tool._meta before accessing properties
+      if (!tool || !tool._meta) {
+        this.logger.warn(`Tool ${tool?.name || 'unknown'} missing _meta field for ChatGPT compatibility`);
       } else {
         // Validate OpenAI-specific metadata fields
         const requiredOpenAIFields = [
@@ -240,14 +376,14 @@ export class MCPProtocolHandler {
         
         for (const field of requiredOpenAIFields) {
           if (!tool._meta || !(field in tool._meta) || !tool._meta[field as keyof typeof tool._meta]) {
-            this.log(LogLevel.WARN, `Tool ${tool.name} missing required OpenAI metadata field: ${field}`);
+            this.logger.warn(`Tool ${tool.name} missing required OpenAI metadata field: ${field}`);
           }
         }
       }
       
-      // Validate MCP annotations
-      if (!tool.annotations) {
-        this.log(LogLevel.WARN, `Tool ${tool.name} missing MCP annotations`);
+      // Add validation for tool.annotations before accessing properties
+      if (!tool || !tool.annotations) {
+        this.logger.warn(`Tool ${tool?.name || 'unknown'} missing MCP annotations`);
       }
     }
     
@@ -255,12 +391,14 @@ export class MCPProtocolHandler {
       tools: paginatedTools
     };
     
-    // Add nextCursor if there are more tools (pagination support)
+    // Include nextCursor only if there are more tools to fetch
+    // The cursor value is the index where the next page should start
+    // If we've reached the end (endIndex >= toolEntries.length), no cursor is included
     if (endIndex < toolEntries.length) {
       result.nextCursor = endIndex.toString();
     }
     
-    this.log(LogLevel.INFO, `Listed ${paginatedTools.length} tools (${startIndex}-${endIndex} of ${toolEntries.length})`);
+    this.logger.info(`Listed ${paginatedTools.length} tools (${startIndex}-${endIndex} of ${toolEntries.length})`);
     
     return result;
   }
@@ -282,7 +420,7 @@ export class MCPProtocolHandler {
     
     // Log ChatGPT metadata if present
     if (_meta) {
-      this.log(LogLevel.DEBUG, `ChatGPT metadata received`, { toolName: name, meta: _meta });
+      this.logger.debug(`ChatGPT metadata received`, { toolName: name, meta: _meta });
     }
     
     if (!this.isToolName(name)) {
@@ -319,11 +457,11 @@ export class MCPProtocolHandler {
     }
     
     try {
-      this.log(LogLevel.DEBUG, `Calling tool: ${name}`, { args });
+      this.logger.debug(`Calling tool: ${name}`, { args });
       
       const result = await this.invokeTool(name, args);
       
-      this.log(LogLevel.DEBUG, `Tool ${name} completed successfully`);
+      this.logger.debug(`Tool ${name} completed successfully`);
       
       return result;
       
@@ -337,83 +475,6 @@ export class MCPProtocolHandler {
       const mcpError = YouTrackErrorHandler.handleYouTrackError(error, name);
       throw mcpError;
     }
-  }
-  
-  private async handleResourcesList(params: any): Promise<any> {
-    const uri = params?.uri as string | undefined;
-    const [kind, relRaw] = (uri ?? "repo:///").split("://");
-    const rel = (relRaw ?? "/").replace(/^\/*/, "/");
-    
-    if (kind !== "repo" && kind !== "docs") {
-      throw new MCPError(
-        `Unknown resource kind: ${kind}`,
-        ErrorType.PARAMETER_ERROR,
-        {
-          code: "INVALID_RESOURCE_KIND",
-          details: { kind, validKinds: ["repo", "docs"] },
-          suggestions: ["Use 'repo://' or 'docs://' as the resource URI scheme"]
-        }
-      );
-    }
-    
-    const listing = listResource(kind as "repo" | "docs", rel);
-    
-    return {
-      resources: listing.map((e) => ({
-        uri: `${kind}://${rel}${rel.endsWith("/") ? "" : "/"}${e.name}`,
-        mimeType: e.type === "dir" ? "application/vnd.directory" : "text/plain",
-        name: e.name,
-      }))
-    };
-  }
-  
-  private async handleResourcesRead(params: any): Promise<any> {
-    const uri = params?.uri;
-    if (!uri) {
-      throw new MCPError(
-        "Missing uri parameter for resources/read",
-        ErrorType.PARAMETER_ERROR,
-        {
-          code: "MISSING_URI",
-          details: { params },
-          suggestions: ["Provide the 'uri' parameter with the resource URI to read"]
-        }
-      );
-    }
-    
-    const [kind, relRaw] = uri.split("://");
-    if (kind !== "repo" && kind !== "docs" && kind !== "ui") {
-      throw new MCPError(
-        `Unknown resource kind: ${kind}`,
-        ErrorType.PARAMETER_ERROR,
-        {
-          code: "INVALID_RESOURCE_KIND",
-          details: { kind, validKinds: ["repo", "docs", "ui"] },
-          suggestions: ["Use 'repo://', 'docs://', or 'ui://' as the resource URI scheme"]
-        }
-      );
-    }
-    
-    let content: string;
-    if (kind === "ui") {
-      // Handle UI resource requests - return basic UI metadata
-      content = JSON.stringify({
-        name: "YouTrack MCP Server",
-        version: "1.0.0",
-        description: "MCP server for YouTrack integration",
-        capabilities: ["issues", "projects", "time_tracking", "comments"]
-      });
-    } else {
-      content = readResource(kind as "repo" | "docs", relRaw);
-    }
-    
-    return {
-      contents: [{ 
-        uri, 
-        mimeType: "text/plain", 
-        text: content 
-      }]
-    };
   }
   
   private isToolName(name: string): name is keyof typeof this.tools {
@@ -433,8 +494,6 @@ export class MCPProtocolHandler {
       'capabilities/list',
       'tools/list',
       'tools/call',
-      'resources/list',
-      'resources/read',
       'notifications/initialized'
     ];
   }
@@ -442,19 +501,19 @@ export class MCPProtocolHandler {
   private mapMCPErrorToJSONRPC(errorType: ErrorType): JSONRPCErrorCode {
     switch (errorType) {
       case ErrorType.TOOL_NOT_FOUND:
-        return JSONRPCErrorCode.METHOD_NOT_FOUND;
+        return JSONRPC_ERRORS.METHOD_NOT_FOUND;
       case ErrorType.PARAMETER_ERROR:
       case ErrorType.VALIDATION_ERROR:
-        return JSONRPCErrorCode.INVALID_PARAMS;
+        return JSONRPC_ERRORS.INVALID_PARAMS;
       case ErrorType.AUTHENTICATION_ERROR:
       case ErrorType.PERMISSION_ERROR:
-        return JSONRPCErrorCode.SERVER_ERROR;
+        return JSONRPC_ERRORS.SERVER_ERROR;
       case ErrorType.YOUTRACK_API_ERROR:
       case ErrorType.NETWORK_ERROR:
       case ErrorType.TOOL_EXECUTION_ERROR:
-        return JSONRPCErrorCode.INTERNAL_ERROR;
+        return JSONRPC_ERRORS.INTERNAL_ERROR;
       default:
-        return JSONRPCErrorCode.SERVER_ERROR;
+        return JSONRPC_ERRORS.SERVER_ERROR;
     }
   }
   
@@ -473,13 +532,5 @@ export class MCPProtocolHandler {
         data
       }
     };
-  }
-  
-  private log(level: LogLevel, message: string, metadata?: Record<string, any>): void {
-    const timestamp = new Date().toISOString();
-    
-    // Use console.error for server-side logging (doesn't interfere with stdio)
-    console.error(`[${timestamp}] [${level.toUpperCase()}] [MCPProtocol] ${message}`, 
-      metadata ? JSON.stringify(metadata) : '');
   }
 }

@@ -45,8 +45,8 @@ describe('Response Format Compliance Tests', () => {
         id: 2,
         method: "tools/call",
         params: {
-          name: "listProjects",
-          arguments: {}
+          name: "manageProjects",
+          arguments: { action: "list" }
         }
       };
 
@@ -254,7 +254,7 @@ describe('Response Format Compliance Tests', () => {
     it('should provide consistent response structures', async () => {
       const toolCalls = [
         { name: "getCurrentUser", arguments: {} },
-        { name: "listProjects", arguments: {} },
+        { name: "manageProjects", arguments: { action: "list" } },
         { name: "searchIssues", arguments: { limit: 1 } }
       ];
 
@@ -288,10 +288,10 @@ describe('Response Format Compliance Tests', () => {
         id: 11,
         method: "tools/call",
         params: {
-          name: "getProject",
+          name: "manageProjects",
           arguments: {
-            projectKey: "TEST",
-            includeMembers: true
+            action: "get",
+            projectKey: "TEST"
           }
         }
       };

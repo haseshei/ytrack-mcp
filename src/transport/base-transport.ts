@@ -13,6 +13,7 @@ import {
   TransportError,
   TransportErrorType
 } from "./interfaces.js";
+import { Logger, createLogger } from "../logging/logger.js";
 
 // Abstract base class for all transports
 export abstract class BaseTransport implements Transport {
@@ -25,17 +26,23 @@ export abstract class BaseTransport implements Transport {
   protected running: boolean = false;
   protected stats: TransportStats;
   protected startTime?: Date;
+  protected logger: Logger;
   
   constructor(
     name: string,
     type: TransportType,
     config: TransportConfig,
-    events: TransportEvents = {}
+    events: TransportEvents = {},
+    logger?: Logger
   ) {
     this.name = name;
     this.type = type;
     this.config = { ...config };
     this.events = { ...events };
+    
+    // Use provided logger or create a default one
+    const logLevel = config.logging?.level ?? LogLevel.INFO;
+    this.logger = logger || createLogger(`Transport:${name}`, logLevel);
     
     // Initialize stats
     this.stats = {
@@ -65,7 +72,7 @@ export abstract class BaseTransport implements Transport {
   
   public updateConfig(config: Partial<TransportConfig>): void {
     this.config = { ...this.config, ...config };
-    this.log(LogLevel.INFO, `Configuration updated for transport ${this.name}`);
+    this.logger.info(`Configuration updated for transport ${this.name}`);
   }
   
   public onMessage(handler: MessageHandler): void {
@@ -86,7 +93,7 @@ export abstract class BaseTransport implements Transport {
       
       // Log incoming message if enabled
       if (this.config.logging?.enabled && this.config.logging.includeRequestBody) {
-        this.log(LogLevel.DEBUG, `Received message: ${JSON.stringify(message)}`, { connectionId });
+        this.logger.debug(`Received message: ${JSON.stringify(message)}`, { connectionId });
       }
       
       // Validate message format
@@ -117,7 +124,7 @@ export abstract class BaseTransport implements Transport {
       
       // Log outgoing response if enabled
       if (this.config.logging?.enabled && this.config.logging.includeResponseBody) {
-        this.log(LogLevel.DEBUG, `Sent response: ${JSON.stringify(response)}`, { connectionId });
+        this.logger.debug(`Sent response: ${JSON.stringify(response)}`, { connectionId });
       }
       
       // Trigger onResponse event
@@ -164,7 +171,7 @@ export abstract class BaseTransport implements Transport {
     };
     
     const errorMessage = error instanceof Error ? error.message : String(error);
-    this.log(LogLevel.ERROR, `Transport error: ${errorMessage}`, { 
+    this.logger.error(`Transport error: ${errorMessage}`, { 
       connectionId,
       error: error instanceof Error ? error.stack : undefined
     });
@@ -178,7 +185,7 @@ export abstract class BaseTransport implements Transport {
   protected markStarted(): void {
     this.running = true;
     this.startTime = new Date();
-    this.log(LogLevel.INFO, `Transport ${this.name} started`);
+    this.logger.info(`Transport ${this.name} started`);
     
     if (this.events.onStart) {
       this.events.onStart();
@@ -187,7 +194,7 @@ export abstract class BaseTransport implements Transport {
   
   protected markStopped(): void {
     this.running = false;
-    this.log(LogLevel.INFO, `Transport ${this.name} stopped`);
+    this.logger.info(`Transport ${this.name} stopped`);
     
     if (this.events.onStop) {
       this.events.onStop();
@@ -198,7 +205,7 @@ export abstract class BaseTransport implements Transport {
     this.stats.connectionsTotal++;
     this.stats.connectionsActive++;
     
-    this.log(LogLevel.INFO, `New connection established`, { connectionId });
+    this.logger.info(`New connection established`, { connectionId });
     
     if (this.events.onConnection) {
       this.events.onConnection(connectionId);
@@ -208,35 +215,11 @@ export abstract class BaseTransport implements Transport {
   protected onDisconnection(connectionId: string): void {
     this.stats.connectionsActive = Math.max(0, this.stats.connectionsActive - 1);
     
-    this.log(LogLevel.INFO, `Connection closed`, { connectionId });
+    this.logger.info(`Connection closed`, { connectionId });
     
     if (this.events.onDisconnection) {
       this.events.onDisconnection(connectionId);
     }
-  }
-  
-  protected log(level: LogLevel, message: string, metadata?: Record<string, any>): void {
-    if (!this.config.logging?.enabled) return;
-    
-    const configLevel = this.config.logging.level || LogLevel.INFO;
-    const levels = [LogLevel.ERROR, LogLevel.WARN, LogLevel.INFO, LogLevel.DEBUG];
-    
-    if (levels.indexOf(level) > levels.indexOf(configLevel)) {
-      return; // Skip if log level is too verbose
-    }
-    
-    const timestamp = new Date().toISOString();
-    const logEntry = {
-      timestamp,
-      level,
-      transport: this.name,
-      message,
-      ...metadata
-    };
-    
-    // Use console.error for server-side logging (doesn't interfere with stdio)
-    console.error(`[${timestamp}] [${level.toUpperCase()}] [${this.name}] ${message}`, 
-      metadata ? JSON.stringify(metadata) : '');
   }
   
   // Utility method to create error responses

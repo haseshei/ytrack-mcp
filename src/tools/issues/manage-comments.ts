@@ -1,6 +1,7 @@
 // Manage issue comments tool
 
 import { registerTool } from "../registry.js";
+import { VALIDATION } from "../../config/index.js";
 
 registerTool(
   "manageComments",
@@ -22,7 +23,7 @@ registerTool(
       type: "string",
       description: "Comment text (markdown allowed) - required for 'add' action",
       minLength: 1,
-      maxLength: 5000,
+      maxLength: VALIDATION.MAX_COMMENT_LENGTH,
       required: false
     }
   },

@@ -37,7 +37,9 @@ export {
 } from "./transport-manager.js";
 
 export {
-  MCPProtocolHandler
+  MCPProtocolHandler,
+  ToolRegistry,
+  MCPProtocolHandlerDependencies
 } from "./mcp-protocol.js";
 
 export {

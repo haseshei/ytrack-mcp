@@ -1,7 +1,8 @@
 // Enhanced error handling system for MCP compliance and ChatGPT optimization
 
-import { MCPToolResponse, MCPResponseTransformer } from "./mcp-response.js";
+import { MCPToolResponse } from "./mcp-response.js";
 import { OUTPUT_SCHEMAS } from "./mcp-response.js";
+import { HTTP_STATUS, JSONRPC_ERRORS } from "./config/index.js";
 
 // Error types for different categories of failures
 export enum ErrorType {
@@ -17,15 +18,9 @@ export enum ErrorType {
   JSON_RPC_ERROR = "JSON_RPC_ERROR"
 }
 
-// JSON-RPC 2.0 error codes as per specification
-export enum JSONRPCErrorCode {
-  PARSE_ERROR = -32700,
-  INVALID_REQUEST = -32600,
-  METHOD_NOT_FOUND = -32601,
-  INVALID_PARAMS = -32602,
-  INTERNAL_ERROR = -32603,
-  SERVER_ERROR = -32000
-}
+// JSON-RPC 2.0 error codes - use JSONRPC_ERRORS from config/constants.ts
+// This type alias maintains backward compatibility while using centralized constants
+export type JSONRPCErrorCode = typeof JSONRPC_ERRORS[keyof typeof JSONRPC_ERRORS];
 
 // Enhanced error class with structured information
 export class MCPError extends Error {
@@ -530,7 +525,7 @@ export class YouTrackErrorHandler {
     }
     
     // Handle authentication errors
-    if (message.includes("401") || message.includes("Unauthorized")) {
+    if (message.includes(String(HTTP_STATUS.UNAUTHORIZED)) || message.includes("Unauthorized")) {
       return new MCPError(
         "Authentication failed with YouTrack",
         ErrorType.AUTHENTICATION_ERROR,
@@ -572,7 +567,7 @@ export class YouTrackErrorHandler {
     let suggestions: string[];
     
     switch (status) {
-      case 400:
+      case HTTP_STATUS.BAD_REQUEST:
         errorType = ErrorType.PARAMETER_ERROR;
         code = "BAD_REQUEST";
         suggestions = [
@@ -580,7 +575,7 @@ export class YouTrackErrorHandler {
           "Verify the data format matches YouTrack expectations"
         ];
         break;
-      case 401:
+      case HTTP_STATUS.UNAUTHORIZED:
         errorType = ErrorType.AUTHENTICATION_ERROR;
         code = "UNAUTHORIZED";
         suggestions = [
@@ -588,7 +583,7 @@ export class YouTrackErrorHandler {
           "Verify the token has not expired"
         ];
         break;
-      case 403:
+      case HTTP_STATUS.FORBIDDEN:
         errorType = ErrorType.PERMISSION_ERROR;
         code = "FORBIDDEN";
         suggestions = [
@@ -596,7 +591,7 @@ export class YouTrackErrorHandler {
           "Verify access to the requested resource"
         ];
         break;
-      case 404:
+      case HTTP_STATUS.NOT_FOUND:
         errorType = ErrorType.YOUTRACK_API_ERROR;
         code = "NOT_FOUND";
         suggestions = [
@@ -604,7 +599,7 @@ export class YouTrackErrorHandler {
           "Verify the ID or key is correct"
         ];
         break;
-      case 422:
+      case HTTP_STATUS.UNPROCESSABLE_ENTITY:
         errorType = ErrorType.PARAMETER_ERROR;
         code = "UNPROCESSABLE_ENTITY";
         suggestions = [
@@ -612,7 +607,7 @@ export class YouTrackErrorHandler {
           "Verify all required fields are provided"
         ];
         break;
-      case 500:
+      case HTTP_STATUS.INTERNAL_SERVER_ERROR:
         errorType = ErrorType.YOUTRACK_API_ERROR;
         code = "INTERNAL_SERVER_ERROR";
         suggestions = [
@@ -669,7 +664,7 @@ export class JSONRPCErrorHandler {
   static toolNotFound(id: number | string | null, toolName: string): JSONRPCErrorResponse {
     return this.createJSONRPCError(
       id,
-      JSONRPCErrorCode.METHOD_NOT_FOUND,
+      JSONRPC_ERRORS.METHOD_NOT_FOUND,
       `Tool not found: ${toolName}`,
       {
         toolName,
@@ -682,7 +677,7 @@ export class JSONRPCErrorHandler {
   static invalidParams(id: number | string | null, details: any): JSONRPCErrorResponse {
     return this.createJSONRPCError(
       id,
-      JSONRPCErrorCode.INVALID_PARAMS,
+      JSONRPC_ERRORS.INVALID_PARAMS,
       "Invalid parameters",
       details
     );
@@ -692,7 +687,7 @@ export class JSONRPCErrorHandler {
   static internalError(id: number | string | null, error: any): JSONRPCErrorResponse {
     return this.createJSONRPCError(
       id,
-      JSONRPCErrorCode.INTERNAL_ERROR,
+      JSONRPC_ERRORS.INTERNAL_ERROR,
       "Internal server error",
       {
         message: error instanceof Error ? error.message : String(error),

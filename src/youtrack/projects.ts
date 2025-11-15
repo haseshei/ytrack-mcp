@@ -3,8 +3,11 @@
 import { getYouTrackClient } from "./client.js";
 import { Project, User } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
+import { VALIDATION } from "../config/index.js";
+import { createLogger, LogLevel } from "../logging/logger.js";
 
 const client = () => getYouTrackClient();
+const logger = createLogger('Projects', LogLevel.INFO);
 
 // Project creation interface
 export interface ProjectCreationOptions {
@@ -414,7 +417,10 @@ async function getProjectIssueTypes(projectId: string): Promise<any[]> {
     
     return [{ name: 'Task' }]; // Default fallback
   } catch (error) {
-    console.warn(`Failed to get issue types for project ${projectId}:`, error);
+    logger.warn('Failed to get issue types for project', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error)
+    });
     return [{ name: 'Task' }]; // Default fallback
   }
 }
@@ -451,7 +457,10 @@ async function getProjectCustomFields(projectId: string): Promise<any[]> {
     
     return [];
   } catch (error) {
-    console.warn(`Failed to get custom fields for project ${projectId}:`, error);
+    logger.warn('Failed to get custom fields for project', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error)
+    });
     return [];
   }
 }
@@ -464,7 +473,10 @@ async function getProjectWorkflowStates(projectId: string): Promise<any[]> {
     const states = project.template?.workflow?.stateMachine?.states || [];
     return states;
   } catch (error) {
-    console.warn(`Failed to get workflow states for project ${projectId}:`, error);
+    logger.warn('Failed to get workflow states for project', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error)
+    });
     return [{ name: 'Open' }, { name: 'In Progress' }, { name: 'Done' }]; // Default fallback
   }
 }
@@ -479,7 +491,10 @@ async function getProjectAgileBoards(projectId: string): Promise<any[]> {
       board.projects?.some((p: any) => p.shortName === projectId)
     ) || [];
   } catch (error) {
-    console.warn(`Failed to get Agile boards for project ${projectId}:`, error);
+    logger.warn('Failed to get Agile boards for project', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error)
+    });
     return [];
   }
 }
@@ -491,7 +506,7 @@ async function applyAgileTemplate(
   createBoard: boolean = true
 ): Promise<ProjectCreationResult['agileConfiguration']> {
   
-  console.log(`Applying ${template} template to project ${projectId}...`);
+  logger.info('Applying Agile template to project', { projectId, template });
   
   const projectKey = await getProjectKey(projectId);
   
@@ -500,7 +515,7 @@ async function applyAgileTemplate(
     // Now we need to assess what capabilities are actually available
     
     // Wait a moment for the template to be fully applied
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, VALIDATION.TEMPLATE_APPLICATION_DELAY));
     
     const capabilities = await assessProjectCapabilities(projectKey);
     
@@ -510,7 +525,10 @@ async function applyAgileTemplate(
       try {
         boardUrl = await createAgileBoard(projectId, template);
       } catch (error) {
-        console.warn(`Failed to create Agile board for project ${projectId}:`, error);
+        logger.warn('Failed to create Agile board for project', {
+          projectId,
+          error: error instanceof Error ? error.message : String(error)
+        });
       }
     }
     
@@ -523,7 +541,10 @@ async function applyAgileTemplate(
     };
     
   } catch (error) {
-    console.warn(`Could not assess project capabilities for ${projectId}:`, error);
+    logger.warn('Could not assess project capabilities', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error)
+    });
     
     // Return minimal configuration
     return {
@@ -563,7 +584,11 @@ async function addAgileIssueTypes(projectId: string): Promise<void> {
         }
       });
     } catch (error) {
-      console.warn(`Failed to add issue type ${typeName} to project ${projectId}:`, error);
+      logger.warn('Failed to add issue type to project', {
+        typeName,
+        projectId,
+        error: error instanceof Error ? error.message : String(error)
+      });
     }
   }
 }
@@ -592,7 +617,11 @@ async function addParentChildFields(projectId: string): Promise<void> {
         }
       });
     } catch (error) {
-      console.warn(`Failed to add parent-child field ${field.name} to project ${projectId}:`, error);
+      logger.warn('Failed to add parent-child field to project', {
+        fieldName: field.name,
+        projectId,
+        error: error instanceof Error ? error.message : String(error)
+      });
     }
   }
 }
@@ -615,7 +644,10 @@ async function addDependencyFields(projectId: string): Promise<void> {
       }
     });
   } catch (error) {
-    console.warn(`Failed to add dependency field to project ${projectId}:`, error);
+    logger.warn('Failed to add dependency field to project', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error)
+    });
   }
 }
 
@@ -638,7 +670,10 @@ async function createAgileBoard(projectId: string, template: 'scrum' | 'kanban')
     
     return `${process.env.YT_BASE}/agiles/${createdBoard.id}`;
   } catch (error) {
-    console.warn(`Failed to create Agile board for project ${projectId}:`, error);
+    logger.warn('Failed to create Agile board for project', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error)
+    });
     throw error;
   }
 }
@@ -647,5 +682,8 @@ async function createAgileBoard(projectId: string, template: 'scrum' | 'kanban')
 async function setProjectWorkflow(projectId: string, workflowName: string): Promise<void> {
   // This would configure the project's workflow
   // For now, we'll just log that a workflow was requested
-  console.log(`Workflow '${workflowName}' requested for project ${projectId} - not yet implemented`);
+  logger.info('Workflow requested for project (not yet implemented)', {
+    workflowName,
+    projectId
+  });
 }

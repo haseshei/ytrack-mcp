@@ -11,6 +11,8 @@ import {
   TransportErrorType
 } from "./interfaces.js";
 import { BaseTransport } from "./base-transport.js";
+import { TIMEOUTS, BUFFER_SIZES, JSONRPC_ERRORS } from "../config/index.js";
+import { Logger } from "../logging/logger.js";
 
 // Stdio transport for JSON-RPC 2.0 over stdin/stdout
 export class StdioTransport extends BaseTransport {
@@ -20,12 +22,13 @@ export class StdioTransport extends BaseTransport {
   
   constructor(
     config: StdioTransportConfig,
-    events: TransportEvents = {}
+    events: TransportEvents = {},
+    logger?: Logger
   ) {
-    super("stdio", TransportType.STDIO, config, events);
+    super("stdio", TransportType.STDIO, config, events, logger);
     
     this.encoding = config.encoding || 'utf8';
-    this.bufferSize = config.bufferSize || 1024 * 1024; // 1MB default buffer
+    this.bufferSize = config.bufferSize || BUFFER_SIZES.STDIO_DEFAULT;
   }
   
   public async start(): Promise<void> {
@@ -52,7 +55,7 @@ export class StdioTransport extends BaseTransport {
       this.markStarted();
       this.onConnection("stdio-main");
       
-      this.log(LogLevel.INFO, "Stdio transport started, listening on stdin");
+      this.logger.info("Stdio transport started, listening on stdin");
       
     } catch (error) {
       throw new TransportError(
@@ -81,7 +84,7 @@ export class StdioTransport extends BaseTransport {
       this.onDisconnection("stdio-main");
       this.markStopped();
       
-      this.log(LogLevel.INFO, "Stdio transport stopped");
+      this.logger.info("Stdio transport stopped");
       
     } catch (error) {
       this.handleError(error, "stdio-main");
@@ -100,7 +103,7 @@ export class StdioTransport extends BaseTransport {
     try {
       // Handle notifications (no response needed)
       if (response.id === undefined) {
-        this.log(LogLevel.DEBUG, "Skipping response for notification");
+        this.logger.debug("Skipping response for notification");
         return;
       }
       
@@ -127,7 +130,7 @@ export class StdioTransport extends BaseTransport {
               TransportErrorType.TIMEOUT,
               this.name
             ));
-          }, this.config.timeout || 5000);
+          }, this.config.timeout || TIMEOUTS.STDOUT_DRAIN);
           
           process.stdout.once('drain', () => {
             clearTimeout(timeout);
@@ -141,7 +144,7 @@ export class StdioTransport extends BaseTransport {
         });
       }
       
-      this.log(LogLevel.DEBUG, `Sent response via stdout`, { 
+      this.logger.debug(`Sent response via stdout`, { 
         responseId: response.id,
         hasResult: !!response.result,
         hasError: !!response.error
@@ -189,7 +192,7 @@ export class StdioTransport extends BaseTransport {
               TransportErrorType.TIMEOUT,
               this.name
             ));
-          }, this.config.timeout || 5000);
+          }, this.config.timeout || TIMEOUTS.STDOUT_DRAIN);
           
           process.stdout.once('drain', () => {
             clearTimeout(timeout);
@@ -203,7 +206,7 @@ export class StdioTransport extends BaseTransport {
         });
       }
       
-      this.log(LogLevel.DEBUG, `Sent notification via stdout`, { 
+      this.logger.debug(`Sent notification via stdout`, { 
         method: notification.method
       });
       
@@ -218,9 +221,13 @@ export class StdioTransport extends BaseTransport {
   
   private handleStdinData(chunk: string): void {
     try {
+      // Accumulate incoming data in buffer since stdin may deliver data in chunks
+      // A single JSON message might arrive across multiple data events
       this.buffer += chunk;
       
-      // Check buffer size limit
+      // Buffer overflow protection: prevent memory exhaustion from malicious or malformed input
+      // If a client sends data without newlines, the buffer would grow indefinitely
+      // Default limit is 1MB (BUFFER_SIZES.STDIO_DEFAULT), configurable up to 10MB
       if (this.buffer.length > this.bufferSize) {
         throw new TransportError(
           `Buffer overflow: exceeded maximum size of ${this.bufferSize} bytes`,
@@ -229,16 +236,26 @@ export class StdioTransport extends BaseTransport {
         );
       }
       
-      // Process complete JSON messages (separated by newlines)
+      // Process complete JSON messages (delimited by newlines)
+      // The MCP protocol uses newline-delimited JSON (NDJSON) format:
+      // - Each message is a complete JSON object on a single line
+      // - Messages are separated by newline characters (\n)
+      // - We process all complete messages in the buffer, leaving incomplete ones for the next chunk
       let newlineIndex: number;
       while ((newlineIndex = this.buffer.indexOf('\n')) !== -1) {
+        // Extract one complete message (everything before the newline)
         const line = this.buffer.slice(0, newlineIndex).trim();
+        
+        // Remove the processed message from the buffer (including the newline)
+        // This leaves any incomplete message at the start of the buffer for the next iteration
         this.buffer = this.buffer.slice(newlineIndex + 1);
         
+        // Process non-empty lines (skip blank lines)
         if (line) {
           this.processMessage(line);
         }
       }
+      // After the loop, buffer contains any incomplete message waiting for more data
       
     } catch (error) {
       this.handleError(error, "stdio-main");
@@ -268,7 +285,7 @@ export class StdioTransport extends BaseTransport {
         const parsedMessage = JSON.parse(messageText);
         const errorResponse = this.createErrorResponse(
           parsedMessage?.id || null,
-          -32700, // Parse error
+          JSONRPC_ERRORS.PARSE_ERROR,
           error instanceof Error ? error.message : String(error)
         );
         await this.sendResponse(errorResponse);
@@ -279,7 +296,7 @@ export class StdioTransport extends BaseTransport {
   }
   
   private handleStdinEnd(): void {
-    this.log(LogLevel.INFO, "Stdin ended, shutting down stdio transport");
+    this.logger.info("Stdin ended, shutting down stdio transport");
     this.stop().catch(error => this.handleError(error, "stdio-main"));
     
     // Exit process gracefully
@@ -295,7 +312,7 @@ export class StdioTransport extends BaseTransport {
   }
   
   private handleTermination(): void {
-    this.log(LogLevel.INFO, "Received termination signal, shutting down stdio transport");
+    this.logger.info("Received termination signal, shutting down stdio transport");
     this.stop().catch(error => this.handleError(error, "stdio-main"));
     process.exit(0);
   }
@@ -308,7 +325,7 @@ export class StdioTransport extends BaseTransport {
         this.stats.messagesReceived++;
         
         if (this.config.logging?.enabled && this.config.logging.includeRequestBody) {
-          this.log(LogLevel.DEBUG, `Received notification: ${message.method}`, { connectionId });
+          this.logger.debug(`Received notification: ${message.method}`, { connectionId });
         }
         
         // Still call message handler for processing, but don't expect response

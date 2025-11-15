@@ -1,6 +1,8 @@
 // MCP Response Format Compliance
 // Implements proper MCP response structure with ChatGPT optimizations
 
+import { VALIDATION, TIME } from "./config/index.js";
+
 // Valid MCP content types as per specification
 export type MCPContentType = 
   | { type: "text"; text: string }
@@ -183,12 +185,12 @@ export class MCPResponseTransformer {
   static transformToChatGPTResponse(
     data: any,
     summary: string,
-    context?: ChatGPTInvocationContext,
     options: {
       isError?: boolean;
       metadata?: Record<string, any>;
       displayFormat?: 'table' | 'list' | 'card' | 'text';
       followUpSuggestions?: string[];
+      context?: ChatGPTInvocationContext;
     } = {}
   ): ChatGPTToolResponse {
     const baseResponse = this.transformToMCPResponse(data, summary, {
@@ -200,8 +202,8 @@ export class MCPResponseTransformer {
       ...baseResponse,
       chatgpt: {
         displayFormat: options.displayFormat || this.inferDisplayFormat(data),
-        followUpSuggestions: options.followUpSuggestions || this.generateFollowUpSuggestions(data, context),
-        contextualHelp: this.generateContextualHelp(data, context)
+        followUpSuggestions: options.followUpSuggestions || this.generateFollowUpSuggestions(data, options.context),
+        contextualHelp: this.generateContextualHelp(data, options.context)
       }
     };
   }
@@ -210,6 +212,11 @@ export class MCPResponseTransformer {
    * Infer optimal display format based on data structure
    */
   private static inferDisplayFormat(data: any): 'table' | 'list' | 'card' | 'text' {
+    // Add null safety check
+    if (!data) {
+      return 'text';
+    }
+    
     if (Array.isArray(data)) {
       if (data.length > 5) return 'table';
       if (data.length > 1) return 'list';
@@ -229,24 +236,35 @@ export class MCPResponseTransformer {
   private static generateFollowUpSuggestions(data: any, context?: ChatGPTInvocationContext): string[] {
     const suggestions: string[] = [];
     
-    // Issue-related suggestions
-    if (Array.isArray(data) && data[0]?.idReadable) {
-      suggestions.push("Get details for a specific issue");
-      suggestions.push("Filter by project or assignee");
-      suggestions.push("Check recent activity");
-    } else if (data?.idReadable) {
-      suggestions.push("Add a comment to this issue");
-      suggestions.push("Change issue state");
-      suggestions.push("View work items");
+    // Add null safety checks for array access
+    if (!data) {
+      return suggestions;
     }
     
-    // Project-related suggestions
-    if (Array.isArray(data) && data[0]?.shortName) {
-      suggestions.push("Get details for a specific project");
-      suggestions.push("Search issues in a project");
-    } else if (data?.shortName) {
-      suggestions.push("Search issues in this project");
-      suggestions.push("View project members");
+    // Issue-related suggestions - validate array and first element
+    if (Array.isArray(data) && data.length > 0) {
+      const firstItem = data[0];
+      if (firstItem && typeof firstItem === 'object' && firstItem.idReadable) {
+        suggestions.push("Get details for a specific issue");
+        suggestions.push("Filter by project or assignee");
+        suggestions.push("Check recent activity");
+      } else if (firstItem && typeof firstItem === 'object' && firstItem.shortName) {
+        // Project-related suggestions for arrays
+        suggestions.push("Get details for a specific project");
+        suggestions.push("Search issues in a project");
+      }
+    } else if (typeof data === 'object') {
+      // Single issue suggestions
+      if (data.idReadable) {
+        suggestions.push("Add a comment to this issue");
+        suggestions.push("Change issue state");
+        suggestions.push("View work items");
+      }
+      // Single project suggestions
+      else if (data.shortName) {
+        suggestions.push("Search issues in this project");
+        suggestions.push("View project members");
+      }
     }
     
     return suggestions.slice(0, 3); // Limit to 3 suggestions
@@ -256,11 +274,17 @@ export class MCPResponseTransformer {
    * Generate contextual help based on data and context
    */
   private static generateContextualHelp(data: any, context?: ChatGPTInvocationContext): string {
+    // Add null safety check for data
+    if (!data) {
+      return "No data available. Please check your request parameters.";
+    }
+    
     if (Array.isArray(data) && data.length === 0) {
       return "No results found. Try adjusting your search criteria or check if the project/assignee exists.";
     }
     
-    if (context?.userIntent?.includes('search') && Array.isArray(data)) {
+    // Add null safety checks for nested properties
+    if (context?.userIntent && typeof context.userIntent === 'string' && context.userIntent.includes('search') && Array.isArray(data)) {
       return `Found ${data.length} result${data.length === 1 ? '' : 's'}. Use specific issue IDs to get more details.`;
     }
     
@@ -310,29 +334,50 @@ export class MCPResponseTransformer {
     if (Array.isArray(data)) {
       if (data.length === 0) return `${operation} returned no results`;
       
-      // Issues
-      if (data[0]?.idReadable) {
-        return `Found ${data.length} issue${data.length === 1 ? '' : 's'}: ${data.slice(0, 3).map(i => i.idReadable).join(', ')}${data.length > 3 ? '...' : ''}`;
+      // Add null safety check before accessing data[0]
+      const firstItem = data.length > 0 ? data[0] : null;
+      if (!firstItem || typeof firstItem !== 'object') {
+        return `${operation} returned ${data.length} item${data.length === 1 ? '' : 's'}`;
       }
       
-      // Projects
-      if (data[0]?.shortName) {
-        return `Found ${data.length} project${data.length === 1 ? '' : 's'}: ${data.slice(0, 3).map(p => p.shortName).join(', ')}${data.length > 3 ? '...' : ''}`;
+      // Issues - validate array elements before mapping
+      if (firstItem.idReadable) {
+        const preview = data
+          .slice(0, 3)
+          .map(i => i?.idReadable)
+          .filter(id => id !== null && id !== undefined)
+          .join(', ');
+        return `Found ${data.length} issue${data.length === 1 ? '' : 's'}${preview ? `: ${preview}` : ''}${data.length > 3 ? '...' : ''}`;
       }
       
-      // Comments
-      if (data[0]?.text && data[0]?.author) {
+      // Projects - validate array elements before mapping
+      if (firstItem.shortName) {
+        const preview = data
+          .slice(0, 3)
+          .map(p => p?.shortName)
+          .filter(name => name !== null && name !== undefined)
+          .join(', ');
+        return `Found ${data.length} project${data.length === 1 ? '' : 's'}${preview ? `: ${preview}` : ''}${data.length > 3 ? '...' : ''}`;
+      }
+      
+      // Comments - validate nested properties
+      if (firstItem.text && firstItem.author) {
         return `Found ${data.length} comment${data.length === 1 ? '' : 's'}`;
       }
       
-      // Work items
-      if (data[0]?.duration) {
-        const totalMinutes = data.reduce((sum, item) => sum + (item.duration?.minutes || 0), 0);
-        return `Found ${data.length} work item${data.length === 1 ? '' : 's'}, total: ${Math.round(totalMinutes / 60 * 100) / 100} hours`;
+      // Work items - validate nested properties before reduce
+      if (firstItem.duration) {
+        const totalMinutes = data.reduce((sum, item) => {
+          // Add null checks for nested properties
+          const minutes = item?.duration?.minutes;
+          return sum + (typeof minutes === 'number' ? minutes : 0);
+        }, 0);
+        const hours = Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES;
+        return `Found ${data.length} work item${data.length === 1 ? '' : 's'}, total: ${hours} hours`;
       }
       
-      // Attachments
-      if (data[0]?.name && data[0]?.mimeType) {
+      // Attachments - validate nested properties
+      if (firstItem.name && firstItem.mimeType) {
         return `Found ${data.length} attachment${data.length === 1 ? '' : 's'}`;
       }
       
@@ -341,34 +386,46 @@ export class MCPResponseTransformer {
 
     // Handle single objects
     if (typeof data === 'object') {
-      // Issue
+      // Issue - validate nested properties
       if (data.idReadable) {
-        return `Issue ${data.idReadable}: ${data.summary} (${data.state || 'Unknown state'})`;
+        const summary = data.summary || 'No summary';
+        const state = data.state || 'Unknown state';
+        return `Issue ${data.idReadable}: ${summary} (${state})`;
       }
       
-      // Project
+      // Project - validate required properties
       if (data.shortName && data.name) {
         return `Project ${data.shortName}: ${data.name}`;
       }
       
-      // User
+      // User - validate nested properties
       if (data.login) {
-        return `User: ${data.fullName || data.login}`;
+        const displayName = data.fullName || data.login;
+        return `User: ${displayName}`;
       }
       
-      // Comment
+      // Comment - validate nested properties
       if (data.text && data.author) {
-        return `Comment by ${data.author.fullName || data.author.login}: ${data.text.substring(0, 100)}${data.text.length > 100 ? '...' : ''}`;
+        const authorName = data.author?.fullName || data.author?.login || 'Unknown';
+        const textLength = typeof data.text === 'string' ? data.text.length : 0;
+        const previewLength = VALIDATION.PREVIEW_LENGTH * 2;
+        const textPreview = typeof data.text === 'string' 
+          ? data.text.substring(0, previewLength) 
+          : '';
+        return `Comment by ${authorName}: ${textPreview}${textLength > previewLength ? '...' : ''}`;
       }
       
-      // Work item
+      // Work item - validate nested properties
       if (data.duration) {
-        return `Work item: ${data.duration.minutes} minutes${data.text ? ` - ${data.text}` : ''}`;
+        const minutes = data.duration?.minutes || 0;
+        const description = data.text ? ` - ${data.text}` : '';
+        return `Work item: ${minutes} minutes${description}`;
       }
       
-      // Success/status messages
+      // Success/status messages - validate nested properties
       if (data.success !== undefined) {
-        return data.message || `${operation} ${data.success ? 'completed successfully' : 'failed'}`;
+        const message = data.message || `${operation} ${data.success ? 'completed successfully' : 'failed'}`;
+        return message;
       }
     }
 

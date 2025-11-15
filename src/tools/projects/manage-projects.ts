@@ -2,6 +2,7 @@
 
 import { registerTool } from "../registry.js";
 import * as Projects from "../../youtrack/projects.js";
+import { VALIDATION } from "../../config/index.js";
 
 registerTool(
   "manageProjects",
@@ -52,7 +53,7 @@ registerTool(
       type: "string",
       description: "Human-readable project name - required for 'create' action",
       minLength: 1,
-      maxLength: 100,
+      maxLength: VALIDATION.MAX_PROJECT_NAME_LENGTH,
       required: false
     },
     key: {
@@ -65,7 +66,7 @@ registerTool(
     description: {
       type: "string",
       description: "Project description (create action only)",
-      maxLength: 1000,
+      maxLength: VALIDATION.MAX_PROJECT_DESCRIPTION_LENGTH,
       required: false
     },
     template: {

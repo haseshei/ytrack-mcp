@@ -8,6 +8,7 @@ import {
   validateIssueCreation,
   CreateIssueParams,
 } from "../validation/issue-validation.js";
+import { VALIDATION } from "../../config/index.js";
 
 registerTool(
   "createIssue",
@@ -24,14 +25,14 @@ registerTool(
     summary: {
       type: "string",
       description: "The issue TITLE/HEADLINE - this is what appears in issue lists (e.g., 'Fix login bug', 'Implement user authentication'). Note: In YouTrack's API, the title field is called 'summary'.",
-      minLength: 3,
-      maxLength: 255,
+      minLength: VALIDATION.MIN_SUMMARY_LENGTH,
+      maxLength: VALIDATION.MAX_SUMMARY_LENGTH,
       required: true,
     },
     description: {
       type: "string",
       description: "The detailed BODY TEXT of the issue - full explanation, steps to reproduce, acceptance criteria, etc. This is optional and separate from the title/summary.",
-      maxLength: 32768,
+      maxLength: VALIDATION.MAX_DESCRIPTION_LENGTH,
       required: false,
     },
     type: {

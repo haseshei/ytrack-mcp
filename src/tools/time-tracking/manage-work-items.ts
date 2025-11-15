@@ -2,6 +2,7 @@
 
 import { registerTool } from "../registry.js";
 import * as TimeTracking from "../../youtrack/time-tracking.js";
+import { TIME } from "../../config/index.js";
 
 registerTool(
   "manageWorkItems",
@@ -82,10 +83,10 @@ registerTool(
       case "total":
         if (userLogin) {
           const totalMinutes = await TimeTracking.getTimeSpentByUser(issueId, userLogin);
-          return { issueId, userLogin, totalMinutes, totalHours: Math.round(totalMinutes / 60 * 100) / 100 };
+          return { issueId, userLogin, totalMinutes, totalHours: Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES };
         } else {
           const totalMinutes = await TimeTracking.getTotalTimeSpent(issueId);
-          return { issueId, totalMinutes, totalHours: Math.round(totalMinutes / 60 * 100) / 100 };
+          return { issueId, totalMinutes, totalHours: Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES };
         }
 
       default:

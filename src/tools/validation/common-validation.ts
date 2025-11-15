@@ -2,6 +2,8 @@
  * Common validation utilities and error handling for tool parameters
  */
 
+import { VALIDATION } from "../../config/index.js";
+
 /**
  * Custom validation error with structured details and suggestions
  */
@@ -59,7 +61,7 @@ export function validateStringLength(
     throw new ValidationError(
       `${fieldName} is too short (${value.length} characters). Minimum length is ${minLength} characters.`,
       "STRING_TOO_SHORT",
-      { field: fieldName, actualLength: value.length, minLength, value: value.substring(0, 50) },
+      { field: fieldName, actualLength: value.length, minLength, value: value.substring(0, VALIDATION.PREVIEW_LENGTH) },
       [
         `Provide a ${fieldName} with at least ${minLength} characters`,
         `Current length: ${value.length}, required: ${minLength}`
@@ -71,7 +73,7 @@ export function validateStringLength(
     throw new ValidationError(
       `${fieldName} is too long (${value.length} characters). Maximum length is ${maxLength} characters.`,
       "STRING_TOO_LONG",
-      { field: fieldName, actualLength: value.length, maxLength, preview: value.substring(0, 50) + '...' },
+      { field: fieldName, actualLength: value.length, maxLength, preview: value.substring(0, VALIDATION.PREVIEW_LENGTH) + '...' },
       [
         `Shorten the ${fieldName} to ${maxLength} characters or less`,
         `Current length: ${value.length}, maximum: ${maxLength}`,

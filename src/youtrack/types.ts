@@ -93,6 +93,37 @@ export interface Attachment {
   $type: "IssueAttachment";
 }
 
+// Bulk update types
+export interface UniformBulkUpdate {
+  issueIds: string[];
+  fields: Record<string, any>;
+}
+
+export interface PerIssueBulkUpdate {
+  updates: Array<{
+    issueId: string;
+    fields: Record<string, any>;
+  }>;
+}
+
+export type BulkUpdateInput = UniformBulkUpdate | PerIssueBulkUpdate;
+
+export interface BulkUpdateResult {
+  successful: Array<{
+    issueId: string;
+    issue: YouTrackIssue;
+  }>;
+  failed: Array<{
+    issueId: string;
+    error: string;
+  }>;
+  summary: {
+    total: number;
+    succeeded: number;
+    failed: number;
+  };
+}
+
 // Tool definition types
 export interface ToolParam {
   type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';

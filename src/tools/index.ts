@@ -8,6 +8,7 @@ import "./issues/create-hierarchy.js";
 import "./issues/search-issues.js";
 import "./issues/get-issue.js";
 import "./issues/update-issue.js";
+import "./issues/bulk-update-issues.js";
 import "./issues/manage-comments.js";
 import "./issues/get-attachments.js";
 import "./projects/manage-projects.js";

@@ -2,7 +2,7 @@
 
 import { getYouTrackClient } from "./client.js";
 import { YouTrackQueryBuilder } from "./query-builder.js";
-import { YouTrackIssue } from "./types.js";
+import { YouTrackIssue, BulkUpdateInput, BulkUpdateResult } from "./types.js";
 
 const client = () => getYouTrackClient();
 
@@ -58,9 +58,14 @@ export async function updateIssue(id: string, fields: Record<string, any>): Prom
   const customFieldsInput: Record<string, any> = {};
   
   for (const [key, value] of Object.entries(fields)) {
-    if (STANDARD_ISSUE_FIELDS.includes(key)) {
-      standardFields[key] = value;
+    // Normalize to lowercase for standard field check
+    const normalizedKey = key.toLowerCase();
+    
+    if (STANDARD_ISSUE_FIELDS.includes(normalizedKey)) {
+      // Use normalized (lowercase) key for standard fields
+      standardFields[normalizedKey] = value;
     } else {
+      // Preserve original capitalization for custom fields
       customFieldsInput[key] = value;
     }
   }
@@ -83,6 +88,51 @@ export async function updateIssue(id: string, fields: Record<string, any>): Prom
 
 export async function deleteIssue(id: string): Promise<void> {
   await client().request(`/api/issues/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function bulkUpdateIssues(input: BulkUpdateInput): Promise<BulkUpdateResult> {
+  // Normalize input to per-issue format
+  const updates = 'updates' in input 
+    ? input.updates 
+    : input.issueIds.map(issueId => ({ issueId, fields: input.fields }));
+  
+  // Process all updates concurrently using Promise.allSettled
+  const results = await Promise.allSettled(
+    updates.map(({ issueId, fields }) => 
+      updateIssue(issueId, fields)
+        .then(issue => ({ issueId, issue }))
+    )
+  );
+  
+  // Separate fulfilled and rejected promises into successful and failed arrays
+  const successful: Array<{ issueId: string; issue: YouTrackIssue }> = [];
+  const failed: Array<{ issueId: string; error: string }> = [];
+  
+  results.forEach((result, index) => {
+    const issueId = updates[index].issueId;
+    
+    if (result.status === 'fulfilled') {
+      // Extract issue data from successful updates
+      successful.push(result.value);
+    } else {
+      // Extract error messages from failed updates
+      const errorMessage = result.reason instanceof Error 
+        ? result.reason.message 
+        : String(result.reason);
+      failed.push({ issueId, error: errorMessage });
+    }
+  });
+  
+  // Build summary object with total/succeeded/failed counts
+  return {
+    successful,
+    failed,
+    summary: {
+      total: updates.length,
+      succeeded: successful.length,
+      failed: failed.length
+    }
+  };
 }
 
 // Advanced search operations using query builder

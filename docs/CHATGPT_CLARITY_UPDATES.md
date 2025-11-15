@@ -20,12 +20,7 @@ Updated all tool descriptions and parameter documentation to explicitly clarify:
 - `summary`: Now says "The issue TITLE/HEADLINE - this is what appears in issue lists... Note: In YouTrack's API, the title field is called 'summary'."
 - `description`: Now says "The detailed BODY TEXT of the issue - full explanation, steps to reproduce, acceptance criteria, etc. This is optional and separate from the title/summary."
 
-### 2. `src/tools/issues/create-hierarchy.ts`
-**Parameter Descriptions:**
-- `summary`: Now says "The task TITLE/HEADLINE - this is what appears in task lists... Note: In YouTrack's API, the title field is called 'summary'."
-- `description`: Now says "The detailed BODY TEXT of the task - full explanation, requirements, acceptance criteria, implementation notes, etc. This is optional and separate from the title/summary."
-
-### 3. `src/tools/issues/update-issue.ts`
+### 2. `src/tools/issues/update-issue.ts`
 **Tool Description:**
 - Added: "Note: 'Summary' is the issue TITLE, 'Description' is the detailed BODY TEXT."
 
@@ -33,12 +28,12 @@ Updated all tool descriptions and parameter documentation to explicitly clarify:
 - `name` field: Now says "Use 'Summary' for the issue TITLE/HEADLINE, 'Description' for the detailed BODY TEXT."
 - Updated examples to include summary/description updates
 
-### 4. `src/youtrack/bulk-operations.ts`
+### 3. `src/youtrack/bulk-operations.ts`
 **Interface Comments:**
 - `summary`: Changed from "Task title" to "Task TITLE/HEADLINE (YouTrack calls this 'summary')"
 - `description`: Changed from "Detailed description" to "Detailed BODY TEXT (separate from the title)"
 
-### 5. `docs/FIELD_NAMING.md` (NEW)
+### 4. `docs/FIELD_NAMING.md` (NEW)
 Created comprehensive documentation explaining:
 - What summary and description mean
 - Why YouTrack uses these names
@@ -46,7 +41,7 @@ Created comprehensive documentation explaining:
 - Quick reference table
 - Special section for AI assistants
 
-### 6. `docs/CHATGPT_CLARITY_UPDATES.md` (THIS FILE)
+### 5. `docs/CHATGPT_CLARITY_UPDATES.md` (THIS FILE)
 Summary of all changes made
 
 ## Impact

@@ -475,7 +475,7 @@ describe('Consolidated Tools Integration Tests', () => {
   });
 
   describe('Issue Creation Tools', () => {
-    it('should provide createIssue and createTaskHierarchy tools', async () => {
+    it('should provide createIssue and bulk creation tools', async () => {
       const toolsListRequest = {
         jsonrpc: "2.0" as const,
         id: 22,
@@ -489,18 +489,18 @@ describe('Consolidated Tools Integration Tests', () => {
       const createIssueTool = tools.find((tool: any) => tool.name === 'createIssue');
       expect(createIssueTool).toBeDefined();
       
-      const createHierarchyTool = tools.find((tool: any) => tool.name === 'createTaskHierarchy');
-      expect(createHierarchyTool).toBeDefined();
+      const bulkCreateTool = tools.find((tool: any) => tool.name === 'bulkCreateIssues');
+      expect(bulkCreateTool).toBeDefined();
       
       // Verify createIssue parameters
       const createIssueSchema = createIssueTool.inputSchema;
       expect(createIssueSchema.properties.project).toBeDefined();
       expect(createIssueSchema.properties.summary).toBeDefined();
       
-      // Verify createTaskHierarchy parameters
-      const hierarchySchema = createHierarchyTool.inputSchema;
-      expect(hierarchySchema.properties.project).toBeDefined();
-      expect(hierarchySchema.properties.tasks).toBeDefined();
+      // Verify bulkCreateIssues parameters
+      const bulkSchema = bulkCreateTool.inputSchema;
+      expect(bulkSchema.properties.project).toBeDefined();
+      expect(bulkSchema.properties.issues).toBeDefined();
     });
 
     it('should handle single issue creation', async () => {
@@ -528,107 +528,37 @@ describe('Consolidated Tools Integration Tests', () => {
       expect(typeof response.result.isError).toBe('boolean');
     });
 
-    it('should handle bulk task hierarchy creation', async () => {
-      const hierarchyRequest = {
+    it('should handle bulk issue creation', async () => {
+      const bulkRequest = {
         jsonrpc: "2.0" as const,
         id: 24,
         method: "tools/call",
         params: {
-          name: "createTaskHierarchy",
+          name: "bulkCreateIssues",
           arguments: {
             project: "TEST",
-            tasks: [
+            issues: [
               {
-                summary: "Epic: User Authentication",
-                type: "Epic",
+                summary: "Bug 1: Login fails",
+                type: "Bug",
                 priority: "High"
               },
               {
-                summary: "Implement login form",
-                type: "Story",
-                priority: "Normal",
-                parent: "Epic: User Authentication",
-                estimate: 8
+                summary: "Task 1: Update docs",
+                type: "Task",
+                priority: "Normal"
               },
               {
-                summary: "Add password validation",
-                type: "Task",
-                priority: "Normal",
-                parent: "Implement login form",
-                estimate: 4
+                summary: "Feature: Add dark mode",
+                type: "Feature",
+                priority: "Normal"
               }
             ]
           }
         }
       };
 
-      const response = await protocolHandler.handleMessage(hierarchyRequest);
-      
-      expect(response.result).toBeDefined();
-      expect(response.result.content).toBeInstanceOf(Array);
-      expect(response.result.isError).toBeDefined();
-      expect(typeof response.result.isError).toBe('boolean');
-    });
-
-    it('should validate task hierarchy parameters', async () => {
-      const invalidHierarchyRequest = {
-        jsonrpc: "2.0" as const,
-        id: 25,
-        method: "tools/call",
-        params: {
-          name: "createTaskHierarchy",
-          arguments: {
-            project: "TEST",
-            tasks: [
-              {
-                summary: "Invalid task",
-                type: "InvalidType", // Invalid type
-                parent: "NonexistentParent" // Invalid parent reference
-              }
-            ]
-          }
-        }
-      };
-
-      const response = await protocolHandler.handleMessage(invalidHierarchyRequest);
-      
-      // Tool not found or validation error
-      expect(response.error || response.result.isError).toBeTruthy();
-    });
-
-    it('should handle task dependencies', async () => {
-      const dependencyRequest = {
-        jsonrpc: "2.0" as const,
-        id: 26,
-        method: "tools/call",
-        params: {
-          name: "createTaskHierarchy",
-          arguments: {
-            project: "TEST",
-            tasks: [
-              {
-                summary: "Setup database",
-                type: "Task",
-                priority: "High"
-              },
-              {
-                summary: "Create user model",
-                type: "Task",
-                priority: "Normal",
-                dependencies: ["Setup database"]
-              },
-              {
-                summary: "Implement authentication",
-                type: "Story",
-                priority: "Normal",
-                dependencies: ["Create user model"]
-              }
-            ]
-          }
-        }
-      };
-
-      const response = await protocolHandler.handleMessage(dependencyRequest);
+      const response = await protocolHandler.handleMessage(bulkRequest);
       
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
@@ -740,7 +670,9 @@ describe('Consolidated Tools Integration Tests', () => {
       expect(toolNames).toContain('searchIssues');
       expect(toolNames).toContain('getIssue');
       expect(toolNames).toContain('createIssue');
-      expect(toolNames).toContain('createTaskHierarchy');
+      expect(toolNames).toContain('bulkCreateIssues');
+      expect(toolNames).toContain('linkIssues');
+      expect(toolNames).toContain('createIssuesWithHierarchy');
       expect(toolNames).toContain('updateIssue');
       expect(toolNames).toContain('bulkUpdateIssues');
 

@@ -43,26 +43,6 @@ This naming convention comes from YouTrack's API design (and is similar to Jira)
 }
 ```
 
-### createTaskHierarchy
-```json
-{
-  "project": "PROJ",
-  "tasks": [
-    {
-      "summary": "Parent task title",
-      "description": "Detailed explanation of the parent task",
-      "type": "Epic"
-    },
-    {
-      "summary": "Child task title",
-      "description": "Detailed explanation of the child task",
-      "type": "Task",
-      "parent": "0"
-    }
-  ]
-}
-```
-
 ### updateIssue
 ```json
 {

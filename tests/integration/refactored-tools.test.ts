@@ -10,17 +10,19 @@ describe("Refactored Tools - Tool Discovery", () => {
     expect(tool?.category).toBe("issues");
   });
 
-  it("should register createTaskHierarchy tool", () => {
-    const tool = toolRegistry.getTool("createTaskHierarchy");
+  it("should register bulkCreateIssues tool", () => {
+    const tool = toolRegistry.getTool("bulkCreateIssues");
     expect(tool).toBeDefined();
-    expect(tool?.name).toBe("createTaskHierarchy");
+    expect(tool?.name).toBe("bulkCreateIssues");
     expect(tool?.category).toBe("issues");
   });
 
   it("should register all moved tools", () => {
     const expectedTools = [
       "createIssue",
-      "createTaskHierarchy",
+      "bulkCreateIssues",
+      "linkIssues",
+      "createIssuesWithHierarchy",
       "searchIssues",
       "getIssue",
       "updateIssue",
@@ -87,36 +89,35 @@ describe("Refactored Tools - createIssue", () => {
   });
 });
 
-describe("Refactored Tools - createTaskHierarchy", () => {
-  let createHierarchyTool: any;
+describe("Refactored Tools - bulkCreateIssues", () => {
+  let bulkCreateTool: any;
 
   beforeAll(() => {
-    createHierarchyTool = toolRegistry.getTool("createTaskHierarchy");
+    bulkCreateTool = toolRegistry.getTool("bulkCreateIssues");
   });
 
-  it("should have correct schema for hierarchy parameters", () => {
-    const requiredParams = Object.entries(createHierarchyTool?.params || {})
+  it("should have correct schema for bulk parameters", () => {
+    const requiredParams = Object.entries(bulkCreateTool?.params || {})
       .filter(([_, param]: [string, any]) => param.required !== false)
       .map(([name, _]) => name);
     
     expect(requiredParams).toContain("project");
-    expect(requiredParams).toContain("tasks");
+    expect(requiredParams).toContain("issues");
   });
 
-  it("should have tasks array schema", () => {
-    const params = createHierarchyTool?.params || {};
-    expect(params.tasks?.type).toBe("array");
-    expect(params.tasks?.items).toBeDefined();
+  it("should have issues array schema", () => {
+    const params = bulkCreateTool?.params || {};
+    expect(params.issues?.type).toBe("array");
+    expect(params.issues?.items).toBeDefined();
   });
 
-  it("should explain native hierarchy in description", () => {
-    const description = createHierarchyTool?.description || "";
-    expect(description.toLowerCase()).toContain("hierarchy");
-    expect(description.toLowerCase()).toContain("native");
+  it("should explain unrelated issues in description", () => {
+    const description = bulkCreateTool?.description || "";
+    expect(description.toLowerCase()).toContain("unrelated");
   });
 
-  it("should clarify parent-child relationships", () => {
-    const description = createHierarchyTool?.description || "";
-    expect(description.toLowerCase()).toContain("parent");
+  it("should clarify no parent-child relationships", () => {
+    const description = bulkCreateTool?.description || "";
+    expect(description.toLowerCase()).toContain("no parent-child");
   });
 });

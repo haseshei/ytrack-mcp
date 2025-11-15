@@ -4,7 +4,9 @@ import { toolRegistry } from "./registry.js";
 
 // Import tool definitions from subdirectories (this registers them)
 import "./issues/create-issue.js";
-import "./issues/create-hierarchy.js";
+import "./issues/bulk-create-issues.js";
+import "./issues/link-issues.js";
+import "./issues/create-issues-with-hierarchy.js";
 import "./issues/search-issues.js";
 import "./issues/get-issue.js";
 import "./issues/update-issue.js";

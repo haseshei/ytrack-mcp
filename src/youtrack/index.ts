@@ -15,6 +15,7 @@ export * as Users from "./users.js";
 export * as TimeTracking from "./time-tracking.js";
 export * as Attachments from "./attachments.js";
 export * as BulkOperations from "./bulk-operations.js";
+export * as IssueLinks from "./issue-links.js";
 
 // Re-export client for convenience
 export { getYouTrackClient } from "./client.js";

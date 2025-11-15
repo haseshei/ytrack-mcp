@@ -43,6 +43,663 @@ MCP_MODE=stdio npm start
 MCP_MODE=http HTTP_PORT=3333 npm start
 ```
 
+## Tools Overview
+
+The YouTrack MCP Server provides 12 consolidated tools for managing issues, projects, time tracking, and workflows. This section focuses on the issue creation and linking tools.
+
+### Issue Creation and Linking Tools
+
+The server provides four tools for creating and linking issues, each with a specific purpose:
+
+1. **createIssue** - Creates a single YouTrack issue
+2. **bulkCreateIssues** - Creates multiple unrelated issues in one operation
+3. **linkIssues** - Creates links between existing issues
+4. **createIssuesWithHierarchy** - Creates issues with parent-child (subtask) relationships
+
+### When to Use Each Tool
+
+Use this decision tree to choose the right tool:
+
+```
+Do you need to create issues?
+├─ YES
+│  ├─ Creating just ONE issue?
+│  │  └─ Use: createIssue
+│  │
+│  ├─ Creating MULTIPLE issues?
+│  │  ├─ Do they have parent-child relationships?
+│  │  │  ├─ YES (Epic with Tasks, Feature with subtasks)
+│  │  │  │  └─ Use: createIssuesWithHierarchy
+│  │  │  │
+│  │  │  └─ NO (Independent bugs, tasks, stories)
+│  │  │     └─ Use: bulkCreateIssues
+│  │
+│  └─ Issues already exist, need to link them?
+│     └─ Use: linkIssues
+│
+└─ NO (Issues already exist)
+   └─ Use: linkIssues
+```
+
+### Tool Examples
+
+#### createIssue - Single Issue Creation
+
+Creates a single YouTrack issue with specified properties.
+
+```typescript
+// Create a single bug report
+{
+  "project": "TH",
+  "summary": "Login button not responding on mobile",
+  "description": "When users tap the login button on iOS Safari, nothing happens",
+  "type": "Bug",
+  "priority": "Critical",
+  "assignee": "john.doe"
+}
+```
+
+#### bulkCreateIssues - Multiple Unrelated Issues
+
+Creates multiple independent issues in one operation. Use this when issues have NO parent-child relationships.
+
+**Example 1: Creating Multiple Bug Reports**
+```typescript
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Login button not responding",
+      "description": "Button doesn't respond to clicks",
+      "type": "Bug",
+      "priority": "Critical"
+    },
+    {
+      "summary": "Search results pagination broken",
+      "description": "Next page button shows error",
+      "type": "Bug",
+      "priority": "Major"
+    },
+    {
+      "summary": "Profile image upload fails",
+      "description": "Upload returns 500 error",
+      "type": "Bug",
+      "priority": "Normal"
+    }
+  ],
+  "defaultAssignee": "qa-team"
+}
+```
+
+**Example 2: Creating Multiple Tasks**
+```typescript
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Update dependencies to latest versions",
+      "type": "Task",
+      "estimate": 2
+    },
+    {
+      "summary": "Review security audit findings",
+      "type": "Task",
+      "estimate": 4
+    },
+    {
+      "summary": "Update API documentation",
+      "type": "Task",
+      "estimate": 3
+    }
+  ]
+}
+```
+
+**Response Format:**
+```json
+{
+  "created": [
+    {
+      "id": "2-123",
+      "idReadable": "TH-123",
+      "summary": "Login button not responding",
+      "url": "https://youtrack.example.com/issue/TH-123"
+    },
+    {
+      "id": "2-124",
+      "idReadable": "TH-124",
+      "summary": "Search results pagination broken",
+      "url": "https://youtrack.example.com/issue/TH-124"
+    }
+  ],
+  "failed": [],
+  "summary": {
+    "totalIssues": 3,
+    "successfulIssues": 3,
+    "failedIssues": 0
+  }
+}
+```
+
+#### linkIssues - Link Existing Issues
+
+Creates links between issues that already exist. Supports all YouTrack link types.
+
+**Example 1: Creating Subtask Links**
+```typescript
+{
+  "project": "TH",
+  "links": [
+    {
+      "from": "TH-124",
+      "to": "TH-123",
+      "type": "Subtask"
+    },
+    {
+      "from": "TH-125",
+      "to": "TH-123",
+      "type": "Subtask"
+    }
+  ]
+}
+```
+
+**Example 2: Creating Dependency Links**
+```typescript
+{
+  "project": "TH",
+  "links": [
+    {
+      "from": "TH-130",
+      "to": "TH-128",
+      "type": "Depends",
+      "direction": "outward"
+    },
+    {
+      "from": "TH-131",
+      "to": "TH-128",
+      "type": "Depends",
+      "direction": "outward"
+    }
+  ]
+}
+```
+
+**Example 3: Mixed Link Types**
+```typescript
+{
+  "project": "TH",
+  "links": [
+    {
+      "from": "TH-140",
+      "to": "TH-135",
+      "type": "Subtask"
+    },
+    {
+      "from": "TH-141",
+      "to": "TH-142",
+      "type": "Relates"
+    },
+    {
+      "from": "TH-143",
+      "to": "TH-144",
+      "type": "Duplicates"
+    }
+  ]
+}
+```
+
+**Response Format:**
+```json
+{
+  "links": [
+    {
+      "from": "TH-124",
+      "to": "TH-123",
+      "type": "Subtask",
+      "status": "created"
+    },
+    {
+      "from": "TH-125",
+      "to": "TH-123",
+      "type": "Subtask",
+      "status": "created"
+    }
+  ],
+  "summary": {
+    "totalLinks": 2,
+    "successfulLinks": 2,
+    "failedLinks": 0
+  },
+  "configurationIssues": {
+    "missingLinkTypes": [],
+    "invalidIssueIds": []
+  }
+}
+```
+
+#### createIssuesWithHierarchy - Issues with Parent-Child Relationships
+
+Creates issues with parent-child (subtask) relationships. Use this when you need structured work like Epics with Tasks.
+
+**Example 1: Epic with Child Tasks (Index References)**
+```typescript
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "User Authentication System",
+      "description": "Implement complete authentication system",
+      "type": "Epic"
+    },
+    {
+      "summary": "Design login UI",
+      "description": "Create mockups and design system",
+      "type": "Task",
+      "parent": "0",
+      "estimate": 8
+    },
+    {
+      "summary": "Implement JWT authentication",
+      "description": "Backend authentication logic",
+      "type": "Task",
+      "parent": "0",
+      "estimate": 16
+    },
+    {
+      "summary": "Add password reset flow",
+      "description": "Email-based password reset",
+      "type": "Task",
+      "parent": "0",
+      "estimate": 12
+    }
+  ],
+  "defaultAssignee": "dev-team"
+}
+```
+
+**Example 2: Feature with Subtasks (Summary References)**
+```typescript
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Payment Integration",
+      "description": "Integrate Stripe payment processing",
+      "type": "Feature"
+    },
+    {
+      "summary": "Set up Stripe account",
+      "type": "Task",
+      "parent": "Payment Integration",
+      "estimate": 2
+    },
+    {
+      "summary": "Implement payment API",
+      "type": "Task",
+      "parent": "Payment Integration",
+      "estimate": 16
+    },
+    {
+      "summary": "Add payment UI components",
+      "type": "Task",
+      "parent": "Payment Integration",
+      "estimate": 12
+    },
+    {
+      "summary": "Test payment flows",
+      "type": "Task",
+      "parent": "Payment Integration",
+      "estimate": 8
+    }
+  ]
+}
+```
+
+**Example 3: Multi-Level Hierarchy**
+```typescript
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Mobile App Release",
+      "type": "Epic"
+    },
+    {
+      "summary": "iOS Development",
+      "type": "Feature",
+      "parent": "0"
+    },
+    {
+      "summary": "Android Development",
+      "type": "Feature",
+      "parent": "0"
+    },
+    {
+      "summary": "Implement iOS login screen",
+      "type": "Task",
+      "parent": "iOS Development",
+      "estimate": 8
+    },
+    {
+      "summary": "Implement Android login screen",
+      "type": "Task",
+      "parent": "Android Development",
+      "estimate": 8
+    }
+  ]
+}
+```
+
+**Response Format:**
+```json
+{
+  "created": [
+    {
+      "id": "2-150",
+      "idReadable": "TH-150",
+      "summary": "User Authentication System",
+      "url": "https://youtrack.example.com/issue/TH-150"
+    },
+    {
+      "id": "2-151",
+      "idReadable": "TH-151",
+      "summary": "Design login UI",
+      "url": "https://youtrack.example.com/issue/TH-151",
+      "parent": "TH-150"
+    },
+    {
+      "id": "2-152",
+      "idReadable": "TH-152",
+      "summary": "Implement JWT authentication",
+      "url": "https://youtrack.example.com/issue/TH-152",
+      "parent": "TH-150"
+    }
+  ],
+  "failed": [],
+  "hierarchy": {
+    "TH-150": ["TH-151", "TH-152", "TH-153"]
+  },
+  "links": [
+    {
+      "from": "TH-151",
+      "to": "TH-150",
+      "status": "created"
+    },
+    {
+      "from": "TH-152",
+      "to": "TH-150",
+      "status": "created"
+    },
+    {
+      "from": "TH-153",
+      "to": "TH-150",
+      "status": "created"
+    }
+  ],
+  "summary": {
+    "totalIssues": 4,
+    "successfulIssues": 4,
+    "failedIssues": 0,
+    "hierarchyLinks": 3
+  }
+}
+```
+
+### YouTrack Link Types
+
+YouTrack supports various link types for establishing relationships between issues:
+
+#### Standard Link Types
+
+| Link Type | Description | Example Use Case |
+|-----------|-------------|------------------|
+| **Subtask** | Parent-child relationship | Epic → Tasks, Feature → Subtasks |
+| **Depends** | Dependency relationship | Task A depends on Task B completion |
+| **Relates** | General relationship | Related bugs, connected features |
+| **Duplicates** | Duplicate issue | Mark duplicate bug reports |
+| **Parent for** | Inverse of Subtask | Parent issue for child tasks |
+| **is required for** | Inverse of Depends | Task B is required for Task A |
+
+#### Link Direction
+
+Links have direction that determines the relationship:
+
+- **Outward**: `from` issue links TO `to` issue
+  - Example: "TH-124 is subtask of TH-123" (child → parent)
+  
+- **Inward**: `to` issue links TO `from` issue
+  - Example: "TH-123 is parent for TH-124" (parent → child)
+
+**Subtask Link Direction:**
+```typescript
+// Child is subtask of parent (most common)
+{
+  "from": "TH-124",  // child
+  "to": "TH-123",    // parent
+  "type": "Subtask",
+  "direction": "outward"  // default
+}
+
+// Parent is parent for child (alternative)
+{
+  "from": "TH-123",  // parent
+  "to": "TH-124",    // child
+  "type": "Parent for",
+  "direction": "outward"
+}
+```
+
+**Dependency Link Direction:**
+```typescript
+// TH-130 depends on TH-128
+{
+  "from": "TH-130",
+  "to": "TH-128",
+  "type": "Depends",
+  "direction": "outward"
+}
+
+// TH-128 is required for TH-130
+{
+  "from": "TH-128",
+  "to": "TH-130",
+  "type": "is required for",
+  "direction": "outward"
+}
+```
+
+#### Custom Link Types
+
+Projects can define custom link types. Check your project configuration for available types:
+
+```typescript
+// Example custom link types
+{
+  "from": "TH-200",
+  "to": "TH-201",
+  "type": "Blocks"  // Custom: this issue blocks another
+}
+
+{
+  "from": "TH-202",
+  "to": "TH-203",
+  "type": "Implements"  // Custom: implements a requirement
+}
+```
+
+### Common Scenarios
+
+#### Scenario 1: Sprint Planning
+
+Create a sprint's worth of work items:
+
+```typescript
+// Use bulkCreateIssues for independent tasks
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Fix login validation bug",
+      "type": "Bug",
+      "priority": "Critical",
+      "estimate": 4
+    },
+    {
+      "summary": "Update user profile UI",
+      "type": "Task",
+      "priority": "Normal",
+      "estimate": 8
+    },
+    {
+      "summary": "Add email notifications",
+      "type": "Feature",
+      "priority": "Normal",
+      "estimate": 16
+    }
+  ],
+  "defaultAssignee": "sprint-team"
+}
+```
+
+#### Scenario 2: Feature Development
+
+Create a feature with subtasks:
+
+```typescript
+// Use createIssuesWithHierarchy for structured work
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Search Functionality",
+      "description": "Add full-text search to the application",
+      "type": "Feature"
+    },
+    {
+      "summary": "Design search UI",
+      "type": "Task",
+      "parent": "0",
+      "estimate": 8
+    },
+    {
+      "summary": "Implement search backend",
+      "type": "Task",
+      "parent": "0",
+      "estimate": 16
+    },
+    {
+      "summary": "Add search filters",
+      "type": "Task",
+      "parent": "0",
+      "estimate": 12
+    },
+    {
+      "summary": "Write search tests",
+      "type": "Task",
+      "parent": "0",
+      "estimate": 8
+    }
+  ]
+}
+```
+
+#### Scenario 3: Bug Triage
+
+Create multiple bug reports and link related ones:
+
+```typescript
+// Step 1: Create bugs with bulkCreateIssues
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Login fails on Safari",
+      "type": "Bug",
+      "priority": "Critical"
+    },
+    {
+      "summary": "Login fails on Firefox",
+      "type": "Bug",
+      "priority": "Critical"
+    },
+    {
+      "summary": "Session timeout too short",
+      "type": "Bug",
+      "priority": "Normal"
+    }
+  ]
+}
+
+// Step 2: Link related bugs with linkIssues
+{
+  "project": "TH",
+  "links": [
+    {
+      "from": "TH-201",
+      "to": "TH-200",
+      "type": "Relates"
+    },
+    {
+      "from": "TH-202",
+      "to": "TH-200",
+      "type": "Relates"
+    }
+  ]
+}
+```
+
+#### Scenario 4: Release Planning
+
+Create an epic with features and tasks:
+
+```typescript
+{
+  "project": "TH",
+  "issues": [
+    {
+      "summary": "Q1 2024 Release",
+      "description": "Major release with new features",
+      "type": "Epic"
+    },
+    {
+      "summary": "User Authentication",
+      "type": "Feature",
+      "parent": "0"
+    },
+    {
+      "summary": "Payment Integration",
+      "type": "Feature",
+      "parent": "0"
+    },
+    {
+      "summary": "Implement OAuth login",
+      "type": "Task",
+      "parent": "User Authentication",
+      "estimate": 16
+    },
+    {
+      "summary": "Add two-factor auth",
+      "type": "Task",
+      "parent": "User Authentication",
+      "estimate": 12
+    },
+    {
+      "summary": "Integrate Stripe",
+      "type": "Task",
+      "parent": "Payment Integration",
+      "estimate": 20
+    },
+    {
+      "summary": "Add payment UI",
+      "type": "Task",
+      "parent": "Payment Integration",
+      "estimate": 16
+    }
+  ]
+}
+```
+
 ## Configuration
 
 ### Environment Variables

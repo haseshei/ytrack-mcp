@@ -11,7 +11,8 @@ export default defineConfig({
       'tests/integration/http-basic.test.ts',
       'tests/integration/consolidated-tools.test.ts',
       'tests/integration/refactored-tools*.test.ts',
-      'tests/integration/retry-and-logging.test.ts'
+      'tests/integration/retry-and-logging.test.ts',
+      'tests/integration/bulk-create-refactor.test.ts'
     ],
     exclude: ['node_modules/**', 'dist/**'],
     testTimeout: 30000,

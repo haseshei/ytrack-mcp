@@ -12,7 +12,7 @@ import { VALIDATION } from "../../config/index.js";
 
 registerTool(
   "createIssue",
-  "Create a single YouTrack issue. The 'summary' parameter is the issue TITLE (the short headline), and 'description' is the detailed body text. Use this for creating individual issues with basic fields. For bulk task creation with parent-child relationships, use createTaskHierarchy instead. YouTrack will automatically handle issue numbering and default field values based on project configuration.",
+  "Create a single YouTrack issue. The 'summary' parameter is the issue TITLE (the short headline), and 'description' is the detailed body text. Use this for creating individual issues with basic fields. For bulk task creation with parent-child relationships, use createIssuesWithHierarchy instead. YouTrack will automatically handle issue numbering and default field values based on project configuration.",
   "issues",
   {
     project: {

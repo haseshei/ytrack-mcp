@@ -188,8 +188,8 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
       const toolNames = response.result.tools.map((tool: any) => tool.name);
 
       const expectedTools = [
-        'searchIssues', 'getIssue', 'createIssue', 'createTaskHierarchy', 'updateIssue', 'bulkUpdateIssues',
-        'manageProjects', 'changeIssueState', 'manageWorkItems',
+        'searchIssues', 'getIssue', 'createIssue', 'bulkCreateIssues', 'linkIssues', 'createIssuesWithHierarchy',
+        'updateIssue', 'bulkUpdateIssues', 'manageProjects', 'changeIssueState', 'manageWorkItems',
         'manageComments', 'getAttachments', 'getCurrentUser'
       ];
 

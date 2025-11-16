@@ -350,8 +350,8 @@ export class YouTrackClient {
       // For list: exclude content to improve performance (content can be very long)
       // For getArticle: include content when explicitly requested
       article: includeDescription
-        ? 'id,idReadable,summary,content,project(id,shortName,name),reporter(login,fullName),created,updated,updatedBy(login,fullName),hasStar,visibility(permittedGroups(name),permittedUsers(login)),tags(name)'
-        : 'id,idReadable,summary,project(id,shortName,name),reporter(login,fullName),created,updated,hasStar,tags(name)'
+        ? 'id,idReadable,summary,content,project(id,shortName,name),reporter(login,fullName),created,updated,updatedBy(login,fullName),hasStar,visibility(permittedGroups(name),permittedUsers(login)),tags(name),parentArticle(id,idReadable,summary),childArticles(id,idReadable,summary,hasChildren),hasChildren,ordinal'
+        : 'id,idReadable,summary,project(id,shortName,name),reporter(login,fullName),created,updated,hasStar,tags(name),parentArticle(id,idReadable,summary),hasChildren,ordinal'
     };
     return fieldMaps[entityType];
   }
@@ -466,6 +466,11 @@ export class YouTrackClient {
       hasStar: article.hasStar,
       visibility: article.visibility,
       tags: article.tags?.map((t: any) => t.name) || [],
+      // Hierarchy fields
+      parentArticle: article.parentArticle || null,
+      childArticles: article.childArticles || undefined,
+      hasChildren: article.hasChildren || false,
+      ordinal: article.ordinal,
       // Computed fields
       hasContent: !!article.content,
       contentLength: article.content?.length || 0,

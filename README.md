@@ -720,7 +720,7 @@ Create an epic with features and tasks:
 
 ### Article Management Tool
 
-The YouTrack MCP Server provides comprehensive article management capabilities through the `manageArticles` tool. Articles serve as YouTrack's knowledge base feature, allowing teams to create, organize, and share documentation, technical specifications, and other content.
+The YouTrack MCP Server provides comprehensive article management capabilities through the `manageArticles` and `linkArticles` tools. Articles serve as YouTrack's knowledge base feature, allowing teams to create, organize, and share documentation, technical specifications, and other content. Articles support hierarchical organization with parent-child relationships for structured documentation.
 
 #### When to Use Articles vs Issues
 
@@ -730,6 +730,7 @@ The YouTrack MCP Server provides comprehensive article management capabilities t
 - Team guidelines and best practices
 - Meeting notes and decision records
 - Long-form content that needs to be referenced
+- Hierarchical documentation structures (guides with sections, manuals with chapters)
 
 **Use Issues for:**
 - Trackable work items (bugs, tasks, features)
@@ -739,18 +740,27 @@ The YouTrack MCP Server provides comprehensive article management capabilities t
 
 #### Available Actions
 
-The `manageArticles` tool provides 8 actions for managing articles:
+The `manageArticles` tool provides 10 actions for managing articles:
 
 | Action | Purpose | Use Case |
 |--------|---------|----------|
 | **list** | Browse articles without content | Discover available documentation |
 | **get** | Read full article content | View complete article with optional pagination |
-| **create** | Add new article | Create new documentation |
+| **create** | Add new article | Create new documentation (optionally with parent) |
 | **update** | Replace entire content | Complete rewrite of small articles |
 | **appendContent** | Add text to end | Efficiently add content to large articles |
 | **prependContent** | Add text to beginning | Add introduction or updates to large articles |
 | **replaceInContent** | Find and replace text | Update specific text across large articles |
 | **delete** | Remove article permanently | Delete outdated documentation |
+| **getChildren** | Get child articles | Browse sub-articles of a parent |
+| **getParent** | Get parent article | Navigate up the hierarchy |
+
+The `linkArticles` tool provides 2 actions for managing article relationships:
+
+| Action | Purpose | Use Case |
+|--------|---------|----------|
+| **setParent** | Link child to parent | Establish or change parent-child relationship |
+| **removeParent** | Unlink from parent | Make article top-level |
 
 #### Action Selection Decision Tree
 
@@ -1253,6 +1263,306 @@ For large articles (> 5000 characters), use pagination to read content in manage
 }
 ```
 
+#### Article Hierarchy Management
+
+YouTrack articles support parent-child hierarchical relationships, allowing you to organize documentation in a tree structure. This is ideal for creating structured knowledge bases with nested sections, chapters, and sub-topics.
+
+##### Creating Articles with Hierarchy
+
+**Create Article with Parent (During Creation):**
+```typescript
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "Authentication Methods",
+  "content": "# Authentication Methods\n\nThis section covers all authentication methods...",
+  "parentArticleId": "DOCS-A-1",  // Parent article ID
+  "tags": ["security", "authentication"]
+}
+```
+
+**Create Top-Level Article (No Parent):**
+```typescript
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "API Documentation",
+  "content": "# API Documentation\n\nComplete API reference...",
+  "tags": ["api", "documentation"]
+}
+```
+
+##### Linking Existing Articles
+
+Use the `linkArticles` tool to establish or modify parent-child relationships between existing articles:
+
+**Link Child to Parent:**
+```typescript
+{
+  "action": "setParent",
+  "childArticleId": "DOCS-A-5",
+  "parentArticleId": "DOCS-A-1"
+}
+```
+
+**Move Article to Different Parent:**
+```typescript
+{
+  "action": "setParent",
+  "childArticleId": "DOCS-A-5",
+  "parentArticleId": "DOCS-A-3"  // New parent
+}
+```
+
+**Make Article Top-Level (Remove Parent):**
+```typescript
+{
+  "action": "removeParent",
+  "childArticleId": "DOCS-A-5"
+}
+```
+
+##### Navigating Article Hierarchy
+
+**Get Child Articles:**
+```typescript
+{
+  "action": "getChildren",
+  "articleId": "DOCS-A-1",
+  "skip": 0,
+  "top": 50
+}
+```
+
+**Response:**
+```json
+{
+  "children": [
+    {
+      "id": "226-5",
+      "idReadable": "DOCS-A-5",
+      "summary": "Authentication Methods",
+      "hasChildren": true
+    },
+    {
+      "id": "226-6",
+      "idReadable": "DOCS-A-6",
+      "summary": "Authorization",
+      "hasChildren": false
+    }
+  ],
+  "count": 2,
+  "parentArticle": {
+    "id": "226-1",
+    "idReadable": "DOCS-A-1",
+    "summary": "API Documentation"
+  }
+}
+```
+
+**Get Parent Article:**
+```typescript
+{
+  "action": "getParent",
+  "articleId": "DOCS-A-5"
+}
+```
+
+**Response:**
+```json
+{
+  "id": "226-1",
+  "idReadable": "DOCS-A-1",
+  "summary": "API Documentation"
+}
+```
+
+##### Moving Articles in Hierarchy
+
+**Update Article to Change Parent:**
+```typescript
+{
+  "action": "update",
+  "articleId": "DOCS-A-5",
+  "parentArticleId": "DOCS-A-3"  // Move to new parent
+}
+```
+
+**Update Article to Make Top-Level:**
+```typescript
+{
+  "action": "update",
+  "articleId": "DOCS-A-5",
+  "parentArticleId": null  // Remove parent
+}
+```
+
+##### Hierarchy Examples
+
+**Example 1: Building a Documentation Structure**
+```typescript
+// Step 1: Create main documentation article
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "Developer Guide",
+  "content": "# Developer Guide\n\nComplete guide for developers..."
+}
+// Returns: DOCS-A-1
+
+// Step 2: Create child sections
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "Getting Started",
+  "content": "# Getting Started\n\nQuick start guide...",
+  "parentArticleId": "DOCS-A-1"
+}
+// Returns: DOCS-A-2
+
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "API Reference",
+  "content": "# API Reference\n\nComplete API documentation...",
+  "parentArticleId": "DOCS-A-1"
+}
+// Returns: DOCS-A-3
+
+// Step 3: Create sub-sections under API Reference
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "Authentication",
+  "content": "# Authentication\n\nAuthentication methods...",
+  "parentArticleId": "DOCS-A-3"
+}
+// Returns: DOCS-A-4
+
+// Result: Developer Guide (DOCS-A-1)
+//         ├── Getting Started (DOCS-A-2)
+//         └── API Reference (DOCS-A-3)
+//             └── Authentication (DOCS-A-4)
+```
+
+**Example 2: Reorganizing Existing Articles**
+```typescript
+// Scenario: Move "Authentication" from under "API Reference" to be a top-level article
+
+// Step 1: Check current structure
+{
+  "action": "getParent",
+  "articleId": "DOCS-A-4"
+}
+// Returns: DOCS-A-3 (API Reference)
+
+// Step 2: Remove parent to make it top-level
+{
+  "action": "removeParent",
+  "childArticleId": "DOCS-A-4"
+}
+
+// Step 3: Verify change
+{
+  "action": "getParent",
+  "articleId": "DOCS-A-4"
+}
+// Returns: null (now top-level)
+```
+
+**Example 3: Creating Multi-Level Documentation**
+```typescript
+// Create a complete documentation hierarchy
+{
+  "action": "create",
+  "projectKey": "KB",
+  "summary": "Product Manual",
+  "content": "# Product Manual\n\nComplete product documentation..."
+}
+// Returns: KB-A-1
+
+// Create chapters
+{
+  "action": "create",
+  "projectKey": "KB",
+  "summary": "Chapter 1: Introduction",
+  "content": "# Introduction\n\nWelcome to our product...",
+  "parentArticleId": "KB-A-1"
+}
+// Returns: KB-A-2
+
+{
+  "action": "create",
+  "projectKey": "KB",
+  "summary": "Chapter 2: Installation",
+  "content": "# Installation\n\nHow to install...",
+  "parentArticleId": "KB-A-1"
+}
+// Returns: KB-A-3
+
+// Create sections under Chapter 2
+{
+  "action": "create",
+  "projectKey": "KB",
+  "summary": "2.1 System Requirements",
+  "content": "# System Requirements\n\nMinimum requirements...",
+  "parentArticleId": "KB-A-3"
+}
+// Returns: KB-A-4
+
+{
+  "action": "create",
+  "projectKey": "KB",
+  "summary": "2.2 Installation Steps",
+  "content": "# Installation Steps\n\nFollow these steps...",
+  "parentArticleId": "KB-A-3"
+}
+// Returns: KB-A-5
+
+// Result: Product Manual (KB-A-1)
+//         ├── Chapter 1: Introduction (KB-A-2)
+//         └── Chapter 2: Installation (KB-A-3)
+//             ├── 2.1 System Requirements (KB-A-4)
+//             └── 2.2 Installation Steps (KB-A-5)
+```
+
+##### Circular Reference Prevention
+
+The system automatically prevents circular references in the article hierarchy:
+
+**Prevented: Self-Reference**
+```typescript
+{
+  "action": "setParent",
+  "childArticleId": "DOCS-A-5",
+  "parentArticleId": "DOCS-A-5"  // Same article
+}
+// Error: "Cannot set parent: would create circular reference"
+```
+
+**Prevented: Circular Hierarchy**
+```typescript
+// Current structure: A-1 → A-2 → A-3
+// Attempting to make A-1 a child of A-3 would create a circle
+
+{
+  "action": "setParent",
+  "childArticleId": "DOCS-A-1",
+  "parentArticleId": "DOCS-A-3"
+}
+// Error: "Cannot set parent: would create circular reference"
+// Details: Path would be A-3 → A-1 → A-2 → A-3 (circular)
+```
+
+##### Hierarchy Best Practices
+
+1. **Plan Structure First**: Design your documentation hierarchy before creating articles
+2. **Use Descriptive Names**: Make article summaries clear and hierarchical (e.g., "2.1 System Requirements")
+3. **Limit Depth**: Keep hierarchy depth reasonable (3-4 levels max) for usability
+4. **Check Children**: Use `getChildren` to verify structure before making changes
+5. **Preserve Children**: Moving a parent article preserves all its child relationships
+6. **Use Tags**: Combine hierarchy with tags for flexible organization
+
 #### Field Validation
 
 The article management tool validates inputs to ensure data integrity:
@@ -1265,6 +1575,8 @@ The article management tool validates inputs to ensure data integrity:
 | **articleId** | Required for get/update/delete | "articleId is required for 'get' action" |
 | **contentStart** | Min 0 | "contentStart must be non-negative" |
 | **contentLength** | Min 1, Max 10,000 | "contentLength must be between 1 and 10,000" |
+| **parentArticleId** | Valid article ID or null | "Parent article not found" |
+| **childArticleId** | Valid article ID | "Child article not found" |
 
 #### Error Handling
 

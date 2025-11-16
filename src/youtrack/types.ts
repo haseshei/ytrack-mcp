@@ -123,6 +123,21 @@ export interface YouTrackArticle {
   };
   tags: string[];                // Article tags
   
+  // Hierarchy fields
+  parentArticle?: {              // Parent article (null for top-level)
+    id: string;
+    idReadable: string;
+    summary: string;
+  } | null;
+  childArticles?: Array<{        // Direct child articles (sub-articles)
+    id: string;
+    idReadable: string;
+    summary: string;
+    hasChildren: boolean;
+  }>;
+  hasChildren: boolean;          // Whether article has child articles
+  ordinal?: number;              // Position in tree
+  
   // Computed fields
   hasContent: boolean;           // Whether article has content
   contentLength: number;         // Content length in characters
@@ -141,6 +156,7 @@ export interface ArticleCreateInput {
     permittedUsers?: string[];
   };
   tags?: string[];               // Article tags (optional)
+  parentArticleId?: string;      // Parent article ID (optional, for hierarchy)
 }
 
 /**
@@ -154,6 +170,7 @@ export interface ArticleUpdateInput {
     permittedUsers?: string[];
   };
   tags?: string[];               // New tags
+  parentArticleId?: string | null; // New parent article ID (null to make top-level)
 }
 
 // Bulk update types

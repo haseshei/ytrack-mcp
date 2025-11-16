@@ -62,6 +62,12 @@ export const mockComments = [
   }
 ];
 
+// Test hierarchy structure:
+// Parent Article (TEST-A-1)
+// ├── Child 1 (TEST-A-2)
+// │   └── Grandchild (TEST-A-4)
+// └── Child 2 (TEST-A-3)
+
 export const mockArticles = [
   {
     id: 'article-1',
@@ -74,7 +80,25 @@ export const mockArticles = [
     updated: Date.now() - 86400000 * 2,
     updatedBy: { login: 'testuser', fullName: 'Test User' },
     hasStar: false,
-    tags: [{ name: 'documentation' }, { name: 'guide' }]
+    tags: [{ name: 'documentation' }, { name: 'guide' }],
+    // Hierarchy fields
+    parentArticle: null,
+    childArticles: [
+      {
+        id: 'article-2',
+        idReadable: 'TEST-A-2',
+        summary: 'API Reference',
+        hasChildren: true
+      },
+      {
+        id: 'article-3',
+        idReadable: 'TEST-A-3',
+        summary: 'Troubleshooting',
+        hasChildren: false
+      }
+    ],
+    hasChildren: true,
+    ordinal: 0
   },
   {
     id: 'article-2',
@@ -87,7 +111,67 @@ export const mockArticles = [
     updated: Date.now() - 86400000 * 1,
     updatedBy: { login: 'testuser', fullName: 'Test User' },
     hasStar: true,
-    tags: [{ name: 'api' }, { name: 'reference' }]
+    tags: [{ name: 'api' }, { name: 'reference' }],
+    // Hierarchy fields
+    parentArticle: {
+      id: 'article-1',
+      idReadable: 'TEST-A-1',
+      summary: 'Getting Started Guide'
+    },
+    childArticles: [
+      {
+        id: 'article-4',
+        idReadable: 'TEST-A-4',
+        summary: 'REST API Endpoints',
+        hasChildren: false
+      }
+    ],
+    hasChildren: true,
+    ordinal: 0
+  },
+  {
+    id: 'article-3',
+    idReadable: 'TEST-A-3',
+    summary: 'Troubleshooting',
+    content: 'Common issues and their solutions.',
+    project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+    reporter: { login: 'testuser', fullName: 'Test User' },
+    created: Date.now() - 86400000 * 4,
+    updated: Date.now() - 86400000 * 1,
+    updatedBy: { login: 'testuser', fullName: 'Test User' },
+    hasStar: false,
+    tags: [{ name: 'troubleshooting' }],
+    // Hierarchy fields
+    parentArticle: {
+      id: 'article-1',
+      idReadable: 'TEST-A-1',
+      summary: 'Getting Started Guide'
+    },
+    childArticles: [],
+    hasChildren: false,
+    ordinal: 1
+  },
+  {
+    id: 'article-4',
+    idReadable: 'TEST-A-4',
+    summary: 'REST API Endpoints',
+    content: 'Detailed documentation of all REST API endpoints.',
+    project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+    reporter: { login: 'testuser', fullName: 'Test User' },
+    created: Date.now() - 86400000 * 3,
+    updated: Date.now() - 86400000 * 1,
+    updatedBy: { login: 'testuser', fullName: 'Test User' },
+    hasStar: false,
+    tags: [{ name: 'api' }, { name: 'endpoints' }],
+    // Hierarchy fields
+    parentArticle: {
+      id: 'article-2',
+      idReadable: 'TEST-A-2',
+      summary: 'API Reference'
+    },
+    childArticles: [],
+    hasChildren: false,
+    ordinal: 0
   }
 ];
 
@@ -162,6 +246,135 @@ export function mockYouTrackAPI() {
       // User endpoints
       else if (path.startsWith('/api/admin/users/me')) {
         responseBody = mockUser;
+      }
+      
+      // Articles endpoints
+      else if (path.startsWith('/api/articles')) {
+        const articleIdMatch = path.match(/\/api\/articles\/([^/]+)/);
+        const articleId = articleIdMatch ? articleIdMatch[1].split('?')[0] : null;
+        
+        // Get child articles
+        if (path.includes('/childArticles')) {
+          const parentArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+          if (!parentArticle) {
+            statusCode = 404;
+            responseBody = { error: 'Article not found' };
+          } else {
+            responseBody = parentArticle.childArticles || [];
+          }
+        }
+        // Get parent article
+        else if (path.includes('/parentArticle') && method === 'GET') {
+          const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+          if (!childArticle) {
+            statusCode = 404;
+            responseBody = { error: 'Article not found' };
+          } else {
+            responseBody = childArticle.parentArticle || null;
+          }
+        }
+        // Set parent article
+        else if (path.includes('/parentArticle') && method === 'POST') {
+          const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+          if (!childArticle) {
+            statusCode = 404;
+            responseBody = { error: 'Article not found' };
+          } else {
+            const body = options?.body ? JSON.parse(options.body) : {};
+            const parentId = body.id;
+            const parentArticle = mockArticles.find(a => a.id === parentId);
+            
+            if (!parentArticle) {
+              statusCode = 404;
+              responseBody = { error: 'Parent article not found' };
+            } else {
+              // Return updated child article with new parent
+              responseBody = {
+                ...childArticle,
+                parentArticle: {
+                  id: parentArticle.id,
+                  idReadable: parentArticle.idReadable,
+                  summary: parentArticle.summary
+                }
+              };
+            }
+          }
+        }
+        // Remove parent article
+        else if (path.includes('/parentArticle') && method === 'DELETE') {
+          const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+          if (!childArticle) {
+            statusCode = 404;
+            responseBody = { error: 'Article not found' };
+          } else {
+            // Return updated child article without parent
+            responseBody = {
+              ...childArticle,
+              parentArticle: null
+            };
+          }
+        }
+        // Get single article
+        else if (articleId && method === 'GET') {
+          const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+          if (!article) {
+            statusCode = 404;
+            responseBody = { error: 'Article not found' };
+          } else {
+            responseBody = article;
+          }
+        }
+        // List articles
+        else if (method === 'GET') {
+          responseBody = mockArticles;
+        }
+        // Create article
+        else if (method === 'POST') {
+          const body = options?.body ? JSON.parse(options.body) : {};
+          const parentId = body.parentArticle?.id;
+          let parentArticle: { id: string; idReadable: string; summary: string } | null = null;
+          
+          if (parentId) {
+            const parent = mockArticles.find(a => a.id === parentId);
+            if (!parent) {
+              statusCode = 404;
+              responseBody = { error: 'Parent article not found' };
+            } else {
+              parentArticle = {
+                id: parent.id,
+                idReadable: parent.idReadable,
+                summary: parent.summary
+              };
+            }
+          }
+          
+          if (statusCode === 200) {
+            responseBody = {
+              ...mockArticles[0],
+              id: 'new-article-id',
+              idReadable: 'TEST-A-999',
+              summary: body.summary || 'New Article',
+              content: body.content || '',
+              parentArticle,
+              childArticles: [],
+              hasChildren: false
+            };
+          }
+        }
+        // Update article
+        else if (method === 'POST' && articleId) {
+          const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+          if (!article) {
+            statusCode = 404;
+            responseBody = { error: 'Article not found' };
+          } else {
+            const body = options?.body ? JSON.parse(options.body) : {};
+            responseBody = {
+              ...article,
+              ...body
+            };
+          }
+        }
       }
       
       // Default 404 for unknown endpoints

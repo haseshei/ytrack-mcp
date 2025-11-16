@@ -6,13 +6,13 @@ import { LIMITS, VALIDATION } from "../../config/index.js";
 
 registerTool(
   "manageArticles",
-  "Manage YouTrack knowledge base articles. Actions: 'list' (browse all articles without content), 'get' (read full article content with optional pagination), 'create' (add new article), 'update' (replace entire article content - use only for small articles or complete rewrites), 'appendContent' (add text to end of article - efficient for large articles), 'prependContent' (add text to beginning of article), 'replaceInContent' (find and replace text in article), 'delete' (remove article permanently). Use append/prepend/replace actions for large articles to avoid sending full content.",
+  "Manage YouTrack knowledge base articles with hierarchy support. Actions: 'list' (browse all articles without content), 'get' (read full article content with optional pagination), 'create' (add new article, optionally as child of parent), 'update' (replace entire article content - use only for small articles or complete rewrites, can move article in hierarchy), 'appendContent' (add text to end of article - efficient for large articles), 'prependContent' (add text to beginning of article), 'replaceInContent' (find and replace text in article), 'getChildren' (retrieve child articles of a parent), 'getParent' (retrieve parent article of a child), 'delete' (remove article permanently). Use append/prepend/replace actions for large articles to avoid sending full content. Use parentArticleId parameter to create hierarchical article structures.",
   "articles",
   {
     action: {
       type: "string",
-      description: "Action to perform: 'list' (browse articles), 'get' (read article), 'create' (new article), 'update' (replace entire content), 'appendContent' (add to end), 'prependContent' (add to beginning), 'replaceInContent' (find/replace text), 'delete' (remove article)",
-      enum: ["list", "get", "create", "update", "appendContent", "prependContent", "replaceInContent", "delete"],
+      description: "Action to perform: 'list' (browse articles), 'get' (read article), 'create' (new article), 'update' (replace entire content), 'appendContent' (add to end), 'prependContent' (add to beginning), 'replaceInContent' (find/replace text), 'getChildren' (get child articles), 'getParent' (get parent article), 'delete' (remove article)",
+      enum: ["list", "get", "create", "update", "appendContent", "prependContent", "replaceInContent", "getChildren", "getParent", "delete"],
       required: true
     },
     // For 'list' action
@@ -88,9 +88,15 @@ registerTool(
       type: "string",
       description: "Replacement text (required for 'replaceInContent' action). Replaces all occurrences of searchText.",
       required: false
+    },
+    // For hierarchy support - 'create' and 'update' actions
+    parentArticleId: {
+      type: "string",
+      description: "Parent article ID (e.g., 'NP-A-1') to create hierarchical article structures. For 'create': creates article as child of parent. For 'update': moves article to new parent (use null to make top-level). Optional - omit to create/keep as top-level article.",
+      required: false
     }
   },
-  async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith }) => {
+  async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith, parentArticleId }) => {
     switch (action) {
       case "list":
         // Browse articles without content - fast discovery
@@ -117,7 +123,8 @@ registerTool(
           projectKey,
           summary,
           content,
-          tags
+          tags,
+          parentArticleId
         });
 
       case "update":
@@ -130,9 +137,10 @@ registerTool(
         if (summary !== undefined) updates.summary = summary;
         if (content !== undefined) updates.content = content;
         if (tags !== undefined) updates.tags = tags;
+        if (parentArticleId !== undefined) updates.parentArticleId = parentArticleId;
         
         if (Object.keys(updates).length === 0) {
-          throw new Error("At least one field (summary, content, or tags) must be provided for 'update' action");
+          throw new Error("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action");
         }
         
         return Articles.updateArticle(articleId, updates);
@@ -167,6 +175,20 @@ registerTool(
         }
         return Articles.replaceInContent(articleId, searchText, replaceWith);
 
+      case "getChildren":
+        // Get child articles of a parent article
+        if (!articleId) {
+          throw new Error("articleId is required for 'getChildren' action");
+        }
+        return Articles.getChildArticles(articleId, skip, top);
+
+      case "getParent":
+        // Get parent article of a child article
+        if (!articleId) {
+          throw new Error("articleId is required for 'getParent' action");
+        }
+        return Articles.getParentArticle(articleId);
+
       case "delete":
         // Remove article permanently
         if (!articleId) {
@@ -179,7 +201,7 @@ registerTool(
         };
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, update, appendContent, prependContent, replaceInContent, delete`);
+        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete`);
     }
   },
   {

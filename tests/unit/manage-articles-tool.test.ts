@@ -389,7 +389,7 @@ describe('manageArticles tool', () => {
           articleId: 'NP-A-1'
         };
 
-        await expect(handler(input)).rejects.toThrow("At least one field (summary, content, or tags) must be provided for 'update' action");
+        await expect(handler(input)).rejects.toThrow("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action");
       });
 
       it('should update only summary', async () => {

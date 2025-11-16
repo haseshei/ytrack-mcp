@@ -17,6 +17,7 @@ import "./projects/manage-projects.js";
 import "./workflow/change-issue-state.js";
 import "./time-tracking/manage-work-items.js";
 import "./users/get-current-user.js";
+import "./articles/manage-articles.js";
 
 // Export the registry and utilities
 export { toolRegistry, registerTool } from "./registry.js";

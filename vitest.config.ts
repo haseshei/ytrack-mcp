@@ -16,7 +16,8 @@ export default defineConfig({
       'tests/integration/connection-pool-client.test.ts',
       'tests/integration/metadata-cache-integration.test.ts',
       'tests/integration/bulk-update-optimized.test.ts',
-      'tests/integration/error-resilience.test.ts'
+      'tests/integration/error-resilience.test.ts',
+      'tests/integration/articles.test.ts'
     ],
     exclude: ['node_modules/**', 'dist/**'],
     testTimeout: 30000,

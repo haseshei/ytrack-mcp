@@ -252,6 +252,11 @@ export class MCPResponseTransformer {
         // Project-related suggestions for arrays
         suggestions.push("Get details for a specific project");
         suggestions.push("Search issues in a project");
+      } else if (firstItem && typeof firstItem === 'object' && firstItem.idReadable && firstItem.hasContent !== undefined) {
+        // Article-related suggestions for arrays
+        suggestions.push("Get full content for a specific article");
+        suggestions.push("Create a new article");
+        suggestions.push("Update an existing article");
       }
     } else if (typeof data === 'object') {
       // Single issue suggestions
@@ -264,6 +269,17 @@ export class MCPResponseTransformer {
       else if (data.shortName) {
         suggestions.push("Search issues in this project");
         suggestions.push("View project members");
+      }
+      // Single article suggestions
+      else if (data.idReadable && data.hasContent !== undefined) {
+        if (data.hasContent) {
+          suggestions.push("Update article content");
+          suggestions.push("Append content to article");
+          suggestions.push("Replace text in article");
+        } else {
+          suggestions.push("Add content to article");
+        }
+        suggestions.push("Delete this article");
       }
     }
     
@@ -379,6 +395,17 @@ export class MCPResponseTransformer {
         return `Found ${data.length} attachment${data.length === 1 ? '' : 's'}`;
       }
       
+      // Articles - validate nested properties
+      if (firstItem.idReadable && firstItem.summary && firstItem.hasContent !== undefined) {
+        const articleList = data
+          .map(a => a?.idReadable)
+          .filter(id => id !== null && id !== undefined)
+          .slice(0, 5)
+          .join(', ');
+        const more = data.length > 5 ? ` and ${data.length - 5} more` : '';
+        return `Found ${data.length} article${data.length === 1 ? '' : 's'}: ${articleList}${more}`;
+      }
+      
       return `${operation} returned ${data.length} item${data.length === 1 ? '' : 's'}`;
     }
 
@@ -418,6 +445,15 @@ export class MCPResponseTransformer {
         const minutes = data.duration?.minutes || 0;
         const description = data.text ? ` - ${data.text}` : '';
         return `Work item: ${minutes} minutes${description}`;
+      }
+      
+      // Article - validate nested properties
+      if (data.idReadable && data.summary && data.hasContent !== undefined) {
+        const contentInfo = data.hasContent 
+          ? ` (${data.contentLength} characters)` 
+          : ' (no content)';
+        const recentTag = data.isRecent ? ' [Recently Updated]' : '';
+        return `Article ${data.idReadable}: ${data.summary}${contentInfo}${recentTag}`;
       }
       
       // Success/status messages - validate nested properties
@@ -749,5 +785,201 @@ export const OUTPUT_SCHEMAS = {
       fullName: { type: ["string", "null"] },
       email: { type: ["string", "null"] }
     }
+  },
+
+  listArticles: {
+    type: "object",
+    properties: {
+      articles: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            idReadable: { type: "string" },
+            summary: { type: "string" },
+            project: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                shortName: { type: "string" },
+                name: { type: "string" }
+              }
+            },
+            reporter: {
+              type: ["object", "null"],
+              properties: {
+                login: { type: "string" },
+                fullName: { type: "string" }
+              }
+            },
+            created: { type: "number" },
+            updated: { type: "number" },
+            hasStar: { type: "boolean" },
+            tags: {
+              type: "array",
+              items: { type: "string" }
+            },
+            hasContent: { type: "boolean" },
+            contentLength: { type: "number" },
+            isRecent: { type: "boolean" }
+          },
+          required: ["id", "idReadable", "summary", "project", "created", "updated", "hasStar", "tags", "hasContent", "contentLength", "isRecent"]
+        }
+      },
+      totalCount: { type: "integer" }
+    }
+  },
+
+  getArticle: {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      idReadable: { type: "string" },
+      summary: { type: "string" },
+      content: { type: ["string", "null"] },
+      project: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          shortName: { type: "string" },
+          name: { type: "string" }
+        }
+      },
+      reporter: {
+        type: ["object", "null"],
+        properties: {
+          login: { type: "string" },
+          fullName: { type: "string" }
+        }
+      },
+      created: { type: "number" },
+      updated: { type: "number" },
+      updatedBy: {
+        type: ["object", "null"],
+        properties: {
+          login: { type: "string" },
+          fullName: { type: "string" }
+        }
+      },
+      hasStar: { type: "boolean" },
+      visibility: {
+        type: ["object", "null"],
+        properties: {
+          permittedGroups: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" }
+              }
+            }
+          },
+          permittedUsers: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                login: { type: "string" }
+              }
+            }
+          }
+        }
+      },
+      tags: {
+        type: "array",
+        items: { type: "string" }
+      },
+      hasContent: { type: "boolean" },
+      contentLength: { type: "number" },
+      isRecent: { type: "boolean" },
+      contentPagination: {
+        type: ["object", "null"],
+        properties: {
+          totalLength: { type: "number" },
+          start: { type: "number" },
+          length: { type: "number" },
+          hasMore: { type: "boolean" }
+        }
+      }
+    },
+    required: ["id", "idReadable", "summary", "project", "created", "updated", "hasStar", "tags", "hasContent", "contentLength", "isRecent"]
+  },
+
+  createArticle: {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      idReadable: { type: "string" },
+      summary: { type: "string" },
+      project: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          shortName: { type: "string" },
+          name: { type: "string" }
+        }
+      },
+      reporter: {
+        type: ["object", "null"],
+        properties: {
+          login: { type: "string" },
+          fullName: { type: "string" }
+        }
+      },
+      created: { type: "number" },
+      updated: { type: "number" },
+      hasStar: { type: "boolean" },
+      tags: {
+        type: "array",
+        items: { type: "string" }
+      },
+      hasContent: { type: "boolean" },
+      contentLength: { type: "number" }
+    },
+    required: ["id", "idReadable", "summary", "project", "created", "updated", "hasStar", "tags", "hasContent", "contentLength"]
+  },
+
+  updateArticle: {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      idReadable: { type: "string" },
+      summary: { type: "string" },
+      project: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          shortName: { type: "string" },
+          name: { type: "string" }
+        }
+      },
+      updated: { type: "number" },
+      updatedBy: {
+        type: ["object", "null"],
+        properties: {
+          login: { type: "string" },
+          fullName: { type: "string" }
+        }
+      },
+      hasStar: { type: "boolean" },
+      tags: {
+        type: "array",
+        items: { type: "string" }
+      },
+      hasContent: { type: "boolean" },
+      contentLength: { type: "number" }
+    },
+    required: ["id", "idReadable", "summary", "project", "updated", "hasStar", "tags", "hasContent", "contentLength"]
+  },
+
+  deleteArticle: {
+    type: "object",
+    properties: {
+      success: { type: "boolean" },
+      message: { type: "string" },
+      articleId: { type: "string" }
+    },
+    required: ["success", "message"]
   }
 };

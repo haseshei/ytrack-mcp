@@ -62,6 +62,35 @@ export const mockComments = [
   }
 ];
 
+export const mockArticles = [
+  {
+    id: 'article-1',
+    idReadable: 'TEST-A-1',
+    summary: 'Getting Started Guide',
+    content: 'This is a comprehensive guide to getting started with our platform.',
+    project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+    reporter: { login: 'testuser', fullName: 'Test User' },
+    created: Date.now() - 86400000 * 10,
+    updated: Date.now() - 86400000 * 2,
+    updatedBy: { login: 'testuser', fullName: 'Test User' },
+    hasStar: false,
+    tags: [{ name: 'documentation' }, { name: 'guide' }]
+  },
+  {
+    id: 'article-2',
+    idReadable: 'TEST-A-2',
+    summary: 'API Reference',
+    content: 'Complete API reference documentation with examples.',
+    project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+    reporter: { login: 'testuser', fullName: 'Test User' },
+    created: Date.now() - 86400000 * 5,
+    updated: Date.now() - 86400000 * 1,
+    updatedBy: { login: 'testuser', fullName: 'Test User' },
+    hasStar: true,
+    tags: [{ name: 'api' }, { name: 'reference' }]
+  }
+];
+
 /**
  * Mock the undici request function used by YouTrack client
  */

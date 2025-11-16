@@ -93,6 +93,69 @@ export interface Attachment {
   $type: "IssueAttachment";
 }
 
+/**
+ * YouTrack Article entity
+ */
+export interface YouTrackArticle {
+  id: string;                    // Database ID (e.g., "226-0")
+  idReadable: string;            // Human-readable ID (e.g., "NP-A-1")
+  summary: string;               // Article title
+  content?: string;              // Article body (markdown)
+  project: {                     // Project containing the article
+    id: string;
+    shortName: string;
+    name: string;
+  };
+  reporter?: {                   // Article creator
+    login: string;
+    fullName: string;
+  };
+  created: number;               // Creation timestamp (ms)
+  updated: number;               // Last update timestamp (ms)
+  updatedBy?: {                  // Last updater
+    login: string;
+    fullName: string;
+  };
+  hasStar: boolean;              // Whether current user starred the article
+  visibility?: {                 // Access control
+    permittedGroups?: Array<{ name: string }>;
+    permittedUsers?: Array<{ login: string }>;
+  };
+  tags: string[];                // Article tags
+  
+  // Computed fields
+  hasContent: boolean;           // Whether article has content
+  contentLength: number;         // Content length in characters
+  isRecent: boolean;             // Updated within last 7 days
+}
+
+/**
+ * Article creation input
+ */
+export interface ArticleCreateInput {
+  projectKey: string;            // Project short name
+  summary: string;               // Article title (required)
+  content?: string;              // Article body (optional)
+  visibility?: {                 // Access control (optional)
+    permittedGroups?: string[];
+    permittedUsers?: string[];
+  };
+  tags?: string[];               // Article tags (optional)
+}
+
+/**
+ * Article update input
+ */
+export interface ArticleUpdateInput {
+  summary?: string;              // New title
+  content?: string;              // New content
+  visibility?: {                 // New visibility settings
+    permittedGroups?: string[];
+    permittedUsers?: string[];
+  };
+  tags?: string[];               // New tags
+}
+
 // Bulk update types
 export interface UniformBulkUpdate {
   issueIds: string[];

@@ -718,6 +718,565 @@ Create an epic with features and tasks:
 }
 ```
 
+### Article Management Tool
+
+The YouTrack MCP Server provides comprehensive article management capabilities through the `manageArticles` tool. Articles serve as YouTrack's knowledge base feature, allowing teams to create, organize, and share documentation, technical specifications, and other content.
+
+#### When to Use Articles vs Issues
+
+**Use Articles for:**
+- Documentation and knowledge base content
+- Technical specifications and design documents
+- Team guidelines and best practices
+- Meeting notes and decision records
+- Long-form content that needs to be referenced
+
+**Use Issues for:**
+- Trackable work items (bugs, tasks, features)
+- Items that need workflow states (Open, In Progress, Done)
+- Work that needs time tracking
+- Items that need to be assigned to team members
+
+#### Available Actions
+
+The `manageArticles` tool provides 8 actions for managing articles:
+
+| Action | Purpose | Use Case |
+|--------|---------|----------|
+| **list** | Browse articles without content | Discover available documentation |
+| **get** | Read full article content | View complete article with optional pagination |
+| **create** | Add new article | Create new documentation |
+| **update** | Replace entire content | Complete rewrite of small articles |
+| **appendContent** | Add text to end | Efficiently add content to large articles |
+| **prependContent** | Add text to beginning | Add introduction or updates to large articles |
+| **replaceInContent** | Find and replace text | Update specific text across large articles |
+| **delete** | Remove article permanently | Delete outdated documentation |
+
+#### Action Selection Decision Tree
+
+Use this decision tree to choose the right action:
+
+```
+What do you want to do?
+├─ Browse available articles?
+│  └─ Use: list
+│
+├─ Read an article?
+│  ├─ Article is small (< 5000 chars)?
+│  │  └─ Use: get (without pagination)
+│  │
+│  └─ Article is large (> 5000 chars)?
+│     └─ Use: get (with contentStart/contentLength for pagination)
+│
+├─ Create new article?
+│  └─ Use: create
+│
+├─ Modify existing article?
+│  ├─ Complete rewrite or small article?
+│  │  └─ Use: update
+│  │
+│  ├─ Add content to end?
+│  │  └─ Use: appendContent
+│  │
+│  ├─ Add content to beginning?
+│  │  └─ Use: prependContent
+│  │
+│  └─ Replace specific text?
+│     └─ Use: replaceInContent
+│
+└─ Remove article?
+   └─ Use: delete
+```
+
+#### Tool Examples
+
+##### list - Browse Articles
+
+List all articles in the knowledge base without loading full content (fast discovery):
+
+```typescript
+{
+  "action": "list",
+  "skip": 0,
+  "top": 50
+}
+```
+
+**Response:**
+```json
+{
+  "articles": [
+    {
+      "id": "226-0",
+      "idReadable": "NP-A-1",
+      "summary": "API Documentation",
+      "project": {
+        "shortName": "NP",
+        "name": "New Project"
+      },
+      "reporter": {
+        "login": "john.doe",
+        "fullName": "John Doe"
+      },
+      "created": 1705320000000,
+      "updated": 1705406400000,
+      "hasContent": true,
+      "contentLength": 12450,
+      "isRecent": true,
+      "tags": ["documentation", "api"]
+    }
+  ],
+  "count": 1,
+  "hasMore": false
+}
+```
+
+##### get - Read Article
+
+Read full article content with optional pagination for large articles:
+
+**Example 1: Read Complete Article**
+```typescript
+{
+  "action": "get",
+  "articleId": "NP-A-1"
+}
+```
+
+**Example 2: Read Large Article with Pagination**
+```typescript
+{
+  "action": "get",
+  "articleId": "NP-A-1",
+  "contentStart": 0,
+  "contentLength": 5000
+}
+```
+
+**Response (with pagination):**
+```json
+{
+  "id": "226-0",
+  "idReadable": "NP-A-1",
+  "summary": "API Documentation",
+  "content": "[First 5000 characters of content...]",
+  "contentPagination": {
+    "totalLength": 12450,
+    "start": 0,
+    "length": 5000,
+    "hasMore": true,
+    "nextStart": 5000
+  },
+  "project": {...},
+  "reporter": {...},
+  "created": 1705320000000,
+  "updated": 1705406400000
+}
+```
+
+##### create - Create New Article
+
+Create a new article in a project:
+
+```typescript
+{
+  "action": "create",
+  "projectKey": "NP",
+  "summary": "Getting Started Guide",
+  "content": "# Getting Started\n\nWelcome to our project...",
+  "tags": ["documentation", "onboarding"]
+}
+```
+
+**Response:**
+```json
+{
+  "id": "226-1",
+  "idReadable": "NP-A-2",
+  "summary": "Getting Started Guide",
+  "project": {
+    "shortName": "NP",
+    "name": "New Project"
+  },
+  "created": 1705406400000,
+  "updated": 1705406400000,
+  "hasContent": true,
+  "contentLength": 45,
+  "tags": ["documentation", "onboarding"]
+}
+```
+
+##### update - Replace Entire Content
+
+Replace entire article content (use only for small articles or complete rewrites):
+
+```typescript
+{
+  "action": "update",
+  "articleId": "NP-A-2",
+  "summary": "Updated Getting Started Guide",
+  "content": "# Getting Started (Updated)\n\nNew complete content...",
+  "tags": ["documentation", "onboarding", "updated"]
+}
+```
+
+**Note:** The `update` action requires sending the complete new content. For large articles, use `appendContent`, `prependContent`, or `replaceInContent` instead.
+
+##### appendContent - Add to End
+
+Efficiently add content to the end of an article (ideal for large articles):
+
+```typescript
+{
+  "action": "appendContent",
+  "articleId": "NP-A-1",
+  "content": "\n\n## New Section\n\nAdditional content added to the end..."
+}
+```
+
+**Use Cases:**
+- Adding new sections to documentation
+- Appending meeting notes
+- Adding changelog entries
+- Extending tutorials
+
+##### prependContent - Add to Beginning
+
+Efficiently add content to the beginning of an article:
+
+```typescript
+{
+  "action": "prependContent",
+  "articleId": "NP-A-1",
+  "content": "# Important Update\n\nThis article has been updated...\n\n---\n\n"
+}
+```
+
+**Use Cases:**
+- Adding update notices
+- Inserting table of contents
+- Adding warnings or disclaimers
+- Prepending executive summaries
+
+##### replaceInContent - Find and Replace
+
+Find and replace text within article content (efficient for large articles):
+
+```typescript
+{
+  "action": "replaceInContent",
+  "articleId": "NP-A-1",
+  "searchText": "old-api-endpoint.com",
+  "replaceWith": "new-api-endpoint.com"
+}
+```
+
+**Use Cases:**
+- Updating URLs across documentation
+- Fixing typos or terminology
+- Updating version numbers
+- Replacing deprecated terms
+
+**Response:**
+```json
+{
+  "id": "226-0",
+  "idReadable": "NP-A-1",
+  "summary": "API Documentation",
+  "replacementCount": 5,
+  "oldLength": 12450,
+  "newLength": 12455,
+  "updated": 1705406400000
+}
+```
+
+##### delete - Remove Article
+
+Permanently delete an article:
+
+```typescript
+{
+  "action": "delete",
+  "articleId": "NP-A-1"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Article NP-A-1 deleted successfully. This operation cannot be undone."
+}
+```
+
+⚠️ **Warning:** Deletion is permanent and cannot be undone.
+
+#### Content Manipulation Patterns
+
+##### Pattern 1: Building Documentation Incrementally
+
+```typescript
+// Step 1: Create article with initial content
+{
+  "action": "create",
+  "projectKey": "NP",
+  "summary": "API Reference",
+  "content": "# API Reference\n\n## Overview\n\nThis document describes our API..."
+}
+
+// Step 2: Append authentication section
+{
+  "action": "appendContent",
+  "articleId": "NP-A-3",
+  "content": "\n\n## Authentication\n\nAll API requests require authentication..."
+}
+
+// Step 3: Append endpoints section
+{
+  "action": "appendContent",
+  "articleId": "NP-A-3",
+  "content": "\n\n## Endpoints\n\n### GET /api/users\n\nRetrieve user list..."
+}
+```
+
+##### Pattern 2: Updating Large Documentation
+
+```typescript
+// Step 1: Read article in chunks to find section
+{
+  "action": "get",
+  "articleId": "NP-A-1",
+  "contentStart": 0,
+  "contentLength": 5000
+}
+
+// Step 2: Replace outdated information
+{
+  "action": "replaceInContent",
+  "articleId": "NP-A-1",
+  "searchText": "Version 1.0 API",
+  "replaceWith": "Version 2.0 API"
+}
+
+// Step 3: Add update notice at beginning
+{
+  "action": "prependContent",
+  "articleId": "NP-A-1",
+  "content": "> **Updated:** This document has been updated for Version 2.0\n\n"
+}
+```
+
+##### Pattern 3: Migrating Content
+
+```typescript
+// Step 1: Read source article
+{
+  "action": "get",
+  "articleId": "OLD-A-1"
+}
+
+// Step 2: Create new article with migrated content
+{
+  "action": "create",
+  "projectKey": "NEW",
+  "summary": "Migrated: [Original Title]",
+  "content": "[Content from OLD-A-1]",
+  "tags": ["migrated"]
+}
+
+// Step 3: Update old article with redirect
+{
+  "action": "update",
+  "articleId": "OLD-A-1",
+  "content": "This article has been moved to NEW-A-1"
+}
+```
+
+##### Pattern 4: Batch Updates Across Articles
+
+```typescript
+// Update terminology across multiple articles
+const articles = ["NP-A-1", "NP-A-2", "NP-A-3"];
+
+for (const articleId of articles) {
+  {
+    "action": "replaceInContent",
+    "articleId": articleId,
+    "searchText": "old term",
+    "replaceWith": "new term"
+  }
+}
+```
+
+#### Pagination Usage
+
+For large articles (> 5000 characters), use pagination to read content in manageable chunks:
+
+```typescript
+// Read first chunk
+{
+  "action": "get",
+  "articleId": "NP-A-1",
+  "contentStart": 0,
+  "contentLength": 5000
+}
+
+// Response includes pagination metadata
+{
+  "contentPagination": {
+    "totalLength": 15000,
+    "start": 0,
+    "length": 5000,
+    "hasMore": true,
+    "nextStart": 5000
+  }
+}
+
+// Read next chunk
+{
+  "action": "get",
+  "articleId": "NP-A-1",
+  "contentStart": 5000,
+  "contentLength": 5000
+}
+
+// Read final chunk
+{
+  "action": "get",
+  "articleId": "NP-A-1",
+  "contentStart": 10000,
+  "contentLength": 5000
+}
+```
+
+**Pagination Best Practices:**
+- Use 5000-character chunks for optimal performance
+- Check `hasMore` flag to determine if more content exists
+- Use `nextStart` value for the next request
+- Consider using `replaceInContent` instead of reading full content for simple updates
+
+#### Common Scenarios
+
+##### Scenario 1: Creating Team Documentation
+
+```typescript
+// Create main documentation article
+{
+  "action": "create",
+  "projectKey": "TEAM",
+  "summary": "Team Onboarding Guide",
+  "content": "# Team Onboarding\n\n## Welcome\n\nWelcome to the team!...",
+  "tags": ["onboarding", "documentation"]
+}
+
+// Add sections incrementally
+{
+  "action": "appendContent",
+  "articleId": "TEAM-A-1",
+  "content": "\n\n## Development Setup\n\nFollow these steps..."
+}
+
+{
+  "action": "appendContent",
+  "articleId": "TEAM-A-1",
+  "content": "\n\n## Team Processes\n\nOur team follows these processes..."
+}
+```
+
+##### Scenario 2: Maintaining API Documentation
+
+```typescript
+// Update API version across all documentation
+{
+  "action": "replaceInContent",
+  "articleId": "API-A-1",
+  "searchText": "v1.0",
+  "replaceWith": "v2.0"
+}
+
+// Add deprecation notice
+{
+  "action": "prependContent",
+  "articleId": "API-A-1",
+  "content": "> **Deprecation Notice:** v1.0 will be sunset on 2024-12-31\n\n"
+}
+
+// Append migration guide
+{
+  "action": "appendContent",
+  "articleId": "API-A-1",
+  "content": "\n\n## Migration from v1.0 to v2.0\n\nFollow these steps..."
+}
+```
+
+##### Scenario 3: Meeting Notes Management
+
+```typescript
+// Create meeting notes article
+{
+  "action": "create",
+  "projectKey": "TEAM",
+  "summary": "Weekly Team Meetings 2024",
+  "content": "# Weekly Team Meetings\n\n",
+  "tags": ["meetings", "2024"]
+}
+
+// Add each meeting's notes
+{
+  "action": "appendContent",
+  "articleId": "TEAM-A-5",
+  "content": "\n\n## Meeting - January 15, 2024\n\n### Attendees\n- John\n- Jane\n\n### Discussion\n..."
+}
+```
+
+##### Scenario 4: Knowledge Base Search and Update
+
+```typescript
+// Step 1: List articles to find relevant ones
+{
+  "action": "list",
+  "top": 100
+}
+
+// Step 2: Read specific article
+{
+  "action": "get",
+  "articleId": "KB-A-10"
+}
+
+// Step 3: Update outdated information
+{
+  "action": "replaceInContent",
+  "articleId": "KB-A-10",
+  "searchText": "contact support@old-domain.com",
+  "replaceWith": "contact support@new-domain.com"
+}
+```
+
+#### Field Validation
+
+The article management tool validates inputs to ensure data integrity:
+
+| Field | Validation | Error Message |
+|-------|------------|---------------|
+| **summary** | Max 255 characters | "Article summary exceeds maximum length of 255 characters" |
+| **content** | Max 32,768 characters | "Article content exceeds maximum length of 32,768 characters" |
+| **projectKey** | Pattern: `^[A-Z][A-Z0-9]*$` | "Invalid project key format. Must start with uppercase letter" |
+| **articleId** | Required for get/update/delete | "articleId is required for 'get' action" |
+| **contentStart** | Min 0 | "contentStart must be non-negative" |
+| **contentLength** | Min 1, Max 10,000 | "contentLength must be between 1 and 10,000" |
+
+#### Error Handling
+
+Common errors and solutions:
+
+| Error | Cause | Solution |
+|-------|-------|----------|
+| **404 Not Found** | Article ID doesn't exist | Verify article ID with `list` action |
+| **403 Permission Denied** | Insufficient permissions | Check user has Create/Update/Delete Article permission |
+| **422 Invalid Input** | Invalid field values | Check field validation rules above |
+| **400 Bad Request** | Missing required parameters | Ensure all required parameters are provided |
+
 ## Configuration
 
 ### Environment Variables

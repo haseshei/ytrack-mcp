@@ -5,7 +5,7 @@ import * as Issues from "../../youtrack/issues.js";
 
 registerTool(
   "bulkUpdateIssues",
-  "Update multiple YouTrack issues at once. Supports two modes: (1) 'uniform' mode to apply the same field changes to multiple issues, or (2) 'per-issue' mode to apply different field changes to each issue. Returns detailed success/failure information for each issue, including which issues were updated successfully and which failed with error details.",
+  "Update multiple YouTrack issues at once. Supports two modes: (1) 'uniform' mode to apply the same field changes to multiple issues, or (2) 'per-issue' mode to apply different field changes to each issue. Returns detailed success/failure information for each issue, including which issues were updated successfully and which failed with error details. Supports optional performance tuning parameters for batch size, concurrency, and response format.",
   "issues",
   {
     mode: {
@@ -69,9 +69,25 @@ registerTool(
           }
         }
       }
+    },
+    responseFormat: {
+      type: "string",
+      description: "Response format: 'compact' returns only issueId and status (faster, smaller response), 'detailed' returns full issue objects (default, backward compatible). Use 'compact' for better performance with large batches.",
+      required: false,
+      enum: ["compact", "detailed"]
+    },
+    batchSize: {
+      type: "number",
+      description: "Override default batch size (default: 50). Controls how many issues are processed in each batch. Smaller batches reduce memory usage but may take longer. Valid range: 10-100.",
+      required: false
+    },
+    concurrency: {
+      type: "number",
+      description: "Override default concurrency limit (default: 10). Controls maximum number of simultaneous API requests. Higher values increase throughput but may overwhelm the server. Valid range: 1-50.",
+      required: false
     }
   },
-  async ({ mode, issueIds, fields, updates }) => {
+  async ({ mode, issueIds, fields, updates, responseFormat, batchSize, concurrency }) => {
     // Validate mode-specific required parameters
     if (mode === 'uniform') {
       if (!issueIds || !fields) {
@@ -84,7 +100,16 @@ registerTool(
         fieldsObject[field.name] = field.value;
       }
       
-      return Issues.bulkUpdateIssues({ issueIds, fields: fieldsObject });
+      // Build options object from optional parameters
+      const options: any = {};
+      if (responseFormat) options.responseFormat = responseFormat;
+      if (batchSize !== undefined) options.batchSize = batchSize;
+      if (concurrency !== undefined) options.concurrency = concurrency;
+      
+      return Issues.bulkUpdateIssues(
+        { issueIds, fields: fieldsObject },
+        Object.keys(options).length > 0 ? options : undefined
+      );
     } else if (mode === 'per-issue') {
       if (!updates) {
         throw new Error("updates array is required for per-issue mode");
@@ -96,7 +121,16 @@ registerTool(
         fields: u.fields.reduce((acc: Record<string, any>, f: any) => ({ ...acc, [f.name]: f.value }), {})
       }));
       
-      return Issues.bulkUpdateIssues({ updates: normalizedUpdates });
+      // Build options object from optional parameters
+      const options: any = {};
+      if (responseFormat) options.responseFormat = responseFormat;
+      if (batchSize !== undefined) options.batchSize = batchSize;
+      if (concurrency !== undefined) options.concurrency = concurrency;
+      
+      return Issues.bulkUpdateIssues(
+        { updates: normalizedUpdates },
+        Object.keys(options).length > 0 ? options : undefined
+      );
     } else {
       throw new Error(`Invalid mode: ${mode}. Must be 'uniform' or 'per-issue'`);
     }

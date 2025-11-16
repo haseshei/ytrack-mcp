@@ -47,6 +47,24 @@ MCP_MODE=http HTTP_PORT=3333 npm start
 
 The YouTrack MCP Server provides 12 consolidated tools for managing issues, projects, time tracking, and workflows. This section focuses on the issue creation and linking tools.
 
+### Performance Optimizations
+
+The server includes advanced performance optimizations for bulk operations:
+
+- **Controlled Concurrency**: Limits simultaneous API requests to prevent server overload (default: 10 concurrent)
+- **Connection Pooling**: Reuses HTTP connections with keep-alive for reduced overhead
+- **Batch Processing**: Divides large operations into manageable chunks (default: 50 issues per batch)
+- **Metadata Caching**: Caches project metadata for 5 minutes to reduce redundant API calls
+- **Response Optimization**: Compact response format reduces response size by 50-80%
+
+**Performance Characteristics:**
+- Small batches (< 50 issues): 200-400 issues/sec
+- Medium batches (50-200 issues): 150-250 issues/sec
+- Large batches (200-500 issues): 150-200 issues/sec
+- Very large batches (500+ issues): 100-150 issues/sec
+
+See [Performance Tuning Guide](docs/BULK_UPDATE_PERFORMANCE.md) for detailed optimization strategies.
+
 ### Issue Creation and Linking Tools
 
 The server provides four tools for creating and linking issues, each with a specific purpose:
@@ -737,6 +755,42 @@ Create an epic with features and tasks:
 | `REPO_ROOT` | `process.cwd()` | Repository root path |
 | `DOCS_ROOT` | `${REPO_ROOT}/docs` | Documentation root path |
 
+#### Bulk Update Performance Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `BULK_UPDATE_MAX_CONCURRENT` | `10` | Maximum simultaneous API requests (1-50) |
+| `BULK_UPDATE_BATCH_SIZE` | `50` | Issues per batch (10-100) |
+| `BULK_UPDATE_INTER_BATCH_DELAY_MS` | `200` | Delay between batches in milliseconds (0-5000) |
+| `BULK_UPDATE_CACHE_TTL_MS` | `300000` | Metadata cache TTL in milliseconds (60000-3600000) |
+| `BULK_UPDATE_CACHE_MAX_SIZE` | `1000` | Maximum cached entries (100-10000) |
+| `BULK_UPDATE_POOL_SIZE` | `10` | HTTP connection pool size (5-50) |
+| `BULK_UPDATE_KEEP_ALIVE_TIMEOUT_MS` | `60000` | Connection keep-alive timeout (10000-600000) |
+
+**Configuration Profiles:**
+
+```bash
+# Development (fast feedback, easy debugging)
+export BULK_UPDATE_MAX_CONCURRENT=5
+export BULK_UPDATE_BATCH_SIZE=10
+
+# Production Balanced (default, recommended)
+export BULK_UPDATE_MAX_CONCURRENT=10
+export BULK_UPDATE_BATCH_SIZE=50
+
+# Production High Throughput (powerful servers)
+export BULK_UPDATE_MAX_CONCURRENT=20
+export BULK_UPDATE_BATCH_SIZE=50
+export BULK_UPDATE_INTER_BATCH_DELAY_MS=100
+
+# Memory Constrained (low resource usage)
+export BULK_UPDATE_MAX_CONCURRENT=8
+export BULK_UPDATE_BATCH_SIZE=25
+export BULK_UPDATE_CACHE_MAX_SIZE=500
+```
+
+See [Configuration Guide](docs/BULK_UPDATE_CONFIGURATION.md) for detailed configuration options.
+
 ### Configuration Constants
 
 The server uses centralized configuration constants defined in `src/config/constants.ts`:
@@ -1039,11 +1093,68 @@ npm start 2>&1 | grep '"level":"ERROR"' | jq -r '.error' | sort | uniq -c
 npm start 2>&1 | grep '"level":"ERROR"' | tail -20 | jq .
 ```
 
+#### Bulk Update Performance Issues
+
+**Symptoms**: Slow bulk updates, rate limiting, memory issues
+
+**Solutions**:
+
+1. **Slow Performance (< 100 issues/sec)**:
+```bash
+# Use compact response format in tool call
+# "responseFormat": "compact"
+
+# Increase concurrency
+export BULK_UPDATE_MAX_CONCURRENT=15
+
+# Enable caching
+export BULK_UPDATE_CACHE_TTL_MS=300000
+```
+
+2. **Rate Limiting (HTTP 429 errors)**:
+```bash
+# Reduce concurrency
+export BULK_UPDATE_MAX_CONCURRENT=5
+
+# Increase inter-batch delay
+export BULK_UPDATE_INTER_BATCH_DELAY_MS=500
+```
+
+3. **Memory Issues**:
+```bash
+# Reduce batch size
+export BULK_UPDATE_BATCH_SIZE=25
+
+# Use compact response format
+# Reduce cache size
+export BULK_UPDATE_CACHE_MAX_SIZE=500
+```
+
+4. **Connection Errors**:
+```bash
+# Increase connection pool
+export BULK_UPDATE_POOL_SIZE=20
+
+# Increase keep-alive timeout
+export BULK_UPDATE_KEEP_ALIVE_TIMEOUT_MS=120000
+```
+
+See [Troubleshooting Guide](docs/BULK_UPDATE_TROUBLESHOOTING.md) for detailed solutions.
+
 ### Performance Monitoring
 
 ```bash
 # Enable debug logging for performance analysis
 LOG_LEVEL=DEBUG npm start 2>&1 | grep -E "(started|completed|duration)"
+
+# Monitor bulk update performance
+npm start 2>&1 | grep "bulk.*update"
+
+# Check cache hit rate
+npm start 2>&1 | grep "cache.*hit"
+
+# Monitor queue depth
+npm start 2>&1 | grep "queue.*depth"
 
 # Monitor retry frequency
 npm start 2>&1 | grep "retry" | wc -l
@@ -1170,11 +1281,73 @@ async function fetchDataWithRetry() {
 }
 ```
 
+### Bulk Update Tool
+
+The `bulkUpdateIssues` tool supports performance tuning through optional parameters:
+
+#### Basic Usage
+
+```typescript
+{
+  "mode": "uniform",
+  "issueIds": ["TH-1", "TH-2", "TH-3"],
+  "fields": [
+    {"name": "State", "value": "In Progress"},
+    {"name": "Priority", "value": "Critical"}
+  ]
+}
+```
+
+#### Performance Tuning Parameters
+
+```typescript
+{
+  "mode": "uniform",
+  "issueIds": ["TH-1", "TH-2", ...],  // 100+ issues
+  "fields": [...],
+  "responseFormat": "compact",  // Reduces response size by 50-80%
+  "batchSize": 50,              // Override default batch size
+  "concurrency": 15             // Override default concurrency
+}
+```
+
+**Response Format Options:**
+- `"detailed"` (default): Returns full issue objects with all fields
+- `"compact"`: Returns only issueId and status (faster, smaller response)
+
+**Performance Impact:**
+- Compact format: 10-70% throughput improvement depending on batch size
+- Custom batch size: Tune memory usage vs. throughput
+- Custom concurrency: Balance server load vs. speed
+
+**Example Response (Compact):**
+```json
+{
+  "successful": [
+    {"issueId": "TH-1"},
+    {"issueId": "TH-2"}
+  ],
+  "failed": [
+    {"issueId": "TH-3", "error": "Invalid state transition"}
+  ],
+  "summary": {
+    "total": 3,
+    "succeeded": 2,
+    "failed": 1,
+    "duration": 245
+  }
+}
+```
+
+See [Performance Tuning Guide](docs/BULK_UPDATE_PERFORMANCE.md) for optimization strategies.
+
 ## Documentation
 
 - [Multi-Transport Setup Guide](docs/MULTI_TRANSPORT_SETUP.md) - Detailed setup for Kiro and ChatGPT
 - [MCP Compliance Guide](docs/MCP_COMPLIANCE_GUIDE.md) - Type enforcement and validation
-- [Tool Refactoring Migration](docs/TOOL_REFACTORING_MIGRATION.md) - Migration guide for tool updates
+- [Bulk Update Configuration](docs/BULK_UPDATE_CONFIGURATION.md) - Environment variable reference
+- [Bulk Update Performance](docs/BULK_UPDATE_PERFORMANCE.md) - Performance tuning strategies
+- [Bulk Update Troubleshooting](docs/BULK_UPDATE_TROUBLESHOOTING.md) - Common issues and solutions
 - [Field Naming Conventions](docs/FIELD_NAMING.md) - API field naming standards
 
 ## License

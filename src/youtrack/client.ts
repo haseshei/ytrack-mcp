@@ -6,21 +6,29 @@ import { MCPError, ErrorType } from "../error-handling.js";
 import { HTTP_STATUS, TIMEOUTS } from "../config/index.js";
 import { Logger, createLogger, LogLevel } from "../logging/logger.js";
 import { withRetry } from "./retry.js";
+import { IConnectionPool, PooledConnection } from "../performance/connection-pool.js";
 
 export class YouTrackClient {
   private config: YouTrackConfig;
   private logger: Logger;
   private retryAllOperations: boolean;
+  private connectionPool?: IConnectionPool;
 
-  constructor(baseUrl: string, token: string, logger?: Logger) {
+  constructor(baseUrl: string, token: string, logger?: Logger, connectionPool?: IConnectionPool) {
     this.config = { baseUrl, token };
     this.logger = logger || createLogger('YouTrackClient', LogLevel.INFO);
+    this.connectionPool = connectionPool;
+    
     // Allow enabling retries for all operations via environment variable
     // WARNING: This can cause duplicate creates/updates if operations succeed but return errors
     this.retryAllOperations = process.env.RETRY_ALL_OPERATIONS === 'true';
     
     if (this.retryAllOperations) {
       this.logger.warn('Retry logic enabled for ALL operations including mutations. This may cause duplicates.');
+    }
+    
+    if (this.connectionPool) {
+      this.logger.info('Connection pool enabled for YouTrack client');
     }
   }
 
@@ -63,18 +71,34 @@ export class YouTrackClient {
       ? JSON.stringify(options.body) 
       : options.body;
 
+    // Use connection pool if available
+    let connection: PooledConnection | undefined;
+    if (this.connectionPool) {
+      connection = await this.connectionPool.acquire();
+    }
+
     try {
       // Add timeout to the request using TIMEOUTS.YOUTRACK_API constant
-      const res = await request(url, { 
+      const requestOptions = { 
         ...options, 
         headers, 
         body,
         headersTimeout: TIMEOUTS.YOUTRACK_API,
-        bodyTimeout: TIMEOUTS.YOUTRACK_API
-      });
+        bodyTimeout: TIMEOUTS.YOUTRACK_API,
+        // Use pooled connection's agent if available
+        ...(connection ? { dispatcher: connection.agent } : {})
+      };
+      
+      const res = await request(url, requestOptions);
       const text = await res.body.text();
       
       if (res.statusCode < HTTP_STATUS.MIN_SUCCESS || res.statusCode >= HTTP_STATUS.MAX_SUCCESS) {
+        // Release connection back to pool on HTTP error (connection is still valid)
+        if (connection && this.connectionPool) {
+          this.connectionPool.release(connection);
+          connection = undefined; // Prevent double release in catch block
+        }
+        
         // Create structured error with status code and response body
         const errorMessage = this.parseErrorMessage(text, res.statusCode);
         throw new MCPError(
@@ -94,8 +118,35 @@ export class YouTrackClient {
         );
       }
       
+      // Release connection back to pool on success
+      if (connection && this.connectionPool) {
+        this.connectionPool.release(connection);
+        connection = undefined; // Prevent double release in catch block
+      }
+      
       return text ? JSON.parse(text) : ({} as T);
     } catch (error) {
+      // Only handle connection if it hasn't been released yet
+      if (connection && this.connectionPool) {
+        // Check if this is a connection-level error
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const isConnectionError = errorMessage.includes('ECONNREFUSED') || 
+                                  errorMessage.includes('ENOTFOUND') ||
+                                  errorMessage.includes('ETIMEDOUT') ||
+                                  errorMessage.includes('socket');
+        
+        if (isConnectionError) {
+          this.logger.warn('Connection failure detected, destroying pooled connection', {
+            connectionId: connection.id,
+            error: errorMessage
+          });
+          this.connectionPool.destroy(connection);
+        } else {
+          // For non-connection errors, release the connection back to pool
+          this.connectionPool.release(connection);
+        }
+      }
+      
       // Re-throw MCP errors as-is
       if (error instanceof MCPError) {
         throw error;
@@ -284,9 +335,13 @@ export class YouTrackClient {
   }
 
   // Standardized field selection for different entity types
-  getStandardFields(entityType: 'issue' | 'project' | 'user' | 'comment' | 'workItem' | 'attachment'): string {
+  getStandardFields(entityType: 'issue' | 'project' | 'user' | 'comment' | 'workItem' | 'attachment', includeDescription: boolean = false): string {
     const fieldMaps = {
-      issue: 'id,idReadable,summary,description,updated,created,project(shortName,name),customFields(name,value(name,login,fullName,text)),links(direction,linkType(name),issues(id,idReadable,summary))',
+      // For search: exclude description to improve performance (descriptions can be very long)
+      // For getIssue: include description when explicitly requested
+      issue: includeDescription 
+        ? 'id,idReadable,summary,description,updated,created,project(shortName,name),customFields(name,value(name,login,fullName,text)),links(direction,linkType(name),issues(id,idReadable,summary))'
+        : 'id,idReadable,summary,updated,created,project(shortName,name),customFields(name,value(name,login,fullName,text)),links(direction,linkType(name),issues(id,idReadable,summary))',
       project: 'id,shortName,name,description',
       user: 'login,fullName,email',
       comment: 'id,text,author(login,fullName),created,updated',
@@ -391,7 +446,7 @@ export class YouTrackClient {
 // Singleton instance
 let clientInstance: YouTrackClient | null = null;
 
-export function getYouTrackClient(logger?: Logger): YouTrackClient {
+export function getYouTrackClient(logger?: Logger, connectionPool?: IConnectionPool): YouTrackClient {
   if (!clientInstance) {
     const baseUrl = process.env.YT_BASE;
     const token = process.env.YT_TOKEN;
@@ -416,7 +471,14 @@ export function getYouTrackClient(logger?: Logger): YouTrackClient {
       );
     }
     
-    clientInstance = new YouTrackClient(baseUrl, token, logger);
+    clientInstance = new YouTrackClient(baseUrl, token, logger, connectionPool);
   }
   return clientInstance;
+}
+
+/**
+ * Reset the singleton instance (useful for testing)
+ */
+export function resetYouTrackClient(): void {
+  clientInstance = null;
 }

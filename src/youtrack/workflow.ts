@@ -21,7 +21,8 @@ export async function assignIssue(id: string, assigneeLogin: string): Promise<Yo
       }] 
     };
     
-    const fields = client().getStandardFields('issue');
+    // Include description when assigning (user wants to see the updated issue)
+    const fields = client().getStandardFields('issue', true);
     const issue = await client().request(
       `/api/issues/${encodeURIComponent(id)}?fields=${fields}`, 
       { method: "POST", body }
@@ -60,7 +61,8 @@ export async function unassignIssue(id: string): Promise<YouTrackIssue> {
       }] 
     };
     
-    const fields = client().getStandardFields('issue');
+    // Include description when unassigning (user wants to see the updated issue)
+    const fields = client().getStandardFields('issue', true);
     const issue = await client().request(
       `/api/issues/${encodeURIComponent(id)}?fields=${fields}`, 
       { method: "POST", body }
@@ -99,7 +101,8 @@ export async function moveIssueToState(id: string, stateName: string): Promise<Y
       }] 
     };
     
-    const fields = client().getStandardFields('issue');
+    // Include description when changing state (user wants to see the updated issue)
+    const fields = client().getStandardFields('issue', true);
     const issue = await client().request(
       `/api/issues/${encodeURIComponent(id)}?fields=${fields}`, 
       { method: "POST", body }

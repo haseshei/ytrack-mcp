@@ -15,6 +15,9 @@ import { assertEnv } from "./util.js";
 import { TIMEOUTS, BUFFER_SIZES, NETWORK, RATE_LIMIT, TIME } from "./config/index.js";
 import { createLogger, LogLevel } from "./logging/logger.js";
 import { getToolsObject, getMcpSchemas } from "./tools/index.js";
+import { warmupCache } from "./youtrack/metadata-cache-integration.js";
+import { validateAndLogBulkUpdateConfig } from "./performance/config-validator.js";
+import { BULK_UPDATE_CONFIG } from "./config/index.js";
 
 // Ensure environment variables are set
 assertEnv("YT_BASE");
@@ -82,6 +85,9 @@ class MultiTransportMCPServer {
     this.logger.info("Starting YouTrack MCP Multi-Transport Server");
     
     try {
+      // Validate and log bulk update configuration
+      validateAndLogBulkUpdateConfig(BULK_UPDATE_CONFIG);
+      
       // Configure and register transports based on environment
       await this.configureTransports();
       
@@ -91,6 +97,14 @@ class MultiTransportMCPServer {
       const activeTransports = this.transportManager.getActiveTransports();
       this.logger.info("Server started successfully", { 
         transports: activeTransports 
+      });
+      
+      // Warm up metadata cache with common projects
+      // This runs in the background and doesn't block server startup
+      warmupCache().catch(error => {
+        this.logger.warn("Cache warmup failed (non-critical)", {
+          error: error instanceof Error ? error.message : String(error)
+        });
       });
       
       // Log server status

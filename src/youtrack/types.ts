@@ -111,7 +111,7 @@ export type BulkUpdateInput = UniformBulkUpdate | PerIssueBulkUpdate;
 export interface BulkUpdateResult {
   successful: Array<{
     issueId: string;
-    issue: YouTrackIssue;
+    issue?: YouTrackIssue;  // Optional for compact response format
   }>;
   failed: Array<{
     issueId: string;
@@ -121,6 +121,8 @@ export interface BulkUpdateResult {
     total: number;
     succeeded: number;
     failed: number;
+    duration?: number;      // Execution time in milliseconds
+    batchCount?: number;    // Number of batches processed
   };
 }
 

@@ -6,6 +6,11 @@ import { YouTrackIssue, BulkUpdateInput, BulkUpdateResult } from "./types.js";
 import { LIMITS } from "../config/index.js";
 import { MCPError, ErrorType, YouTrackErrorHandler } from "../error-handling.js";
 import { createLogger, LogLevel } from "../logging/logger.js";
+import { findProjectByKeyCached } from "./metadata-cache-integration.js";
+import { 
+  BulkUpdateOrchestrator, 
+  BulkUpdateOptions as OrchestratorOptions 
+} from "../performance/bulk-update-orchestrator.js";
 
 const client = () => getYouTrackClient();
 const logger = createLogger('YouTrackIssues', LogLevel.INFO);
@@ -55,7 +60,8 @@ export async function getIssue(id: string): Promise<YouTrackIssue> {
   try {
     logger.debug('Getting issue', { issueId: id });
     
-    const fields = client().getStandardFields('issue');
+    // Include description when getting a specific issue
+    const fields = client().getStandardFields('issue', true);
     const issue = await client().request(`/api/issues/${encodeURIComponent(id)}?fields=${fields}`);
     
     logger.info('Issue retrieved successfully', { issueId: id });
@@ -87,13 +93,14 @@ export async function createIssue(
   try {
     logger.debug('Creating issue', { projectKey, summary, hasDescription: !!description, fieldCount: fields ? Object.keys(fields).length : 0 });
     
-    const projectId = await findProjectByKey(projectKey);
+    const projectId = await findProjectByKeyCached(projectKey);
     const body: any = { project: { id: projectId }, summary };
     
     if (description) body.description = description;
     if (fields) body.customFields = client().transformCustomFields(fields);
     
-    const responseFields = client().getStandardFields('issue');
+    // Exclude description from response to reduce payload size
+    const responseFields = client().getStandardFields('issue', false);
     const issue = await client().request(`/api/issues?fields=${responseFields}`, { 
       method: "POST", 
       body 
@@ -163,7 +170,8 @@ export async function updateIssue(id: string, fields: Record<string, any>): Prom
       body.customFields = client().transformCustomFields(customFieldsInput);
     }
     
-    const responseFields = client().getStandardFields('issue');
+    // Exclude description from response to reduce payload size
+    const responseFields = client().getStandardFields('issue', false);
     const issue = await client().request(
       `/api/issues/${encodeURIComponent(id)}?fields=${responseFields}`, 
       { method: "POST", body }
@@ -214,64 +222,44 @@ export async function deleteIssue(id: string): Promise<void> {
   }
 }
 
-export async function bulkUpdateIssues(input: BulkUpdateInput): Promise<BulkUpdateResult> {
+export async function bulkUpdateIssues(
+  input: BulkUpdateInput, 
+  options?: OrchestratorOptions
+): Promise<BulkUpdateResult> {
   try {
-    // Normalize input to per-issue format
-    const updates = 'updates' in input 
-      ? input.updates 
-      : input.issueIds.map(issueId => ({ issueId, fields: input.fields }));
+    const startTime = Date.now();
     
-    logger.info('Starting bulk update', { updateCount: updates.length });
+    // Create orchestrator instance with all performance components
+    const orchestrator = new BulkUpdateOrchestrator();
     
-    // Process all updates concurrently using Promise.allSettled
-    const results = await Promise.allSettled(
-      updates.map(({ issueId, fields }) => 
-        updateIssue(issueId, fields)
-          .then(issue => ({ issueId, issue }))
-      )
+    logger.info('Starting bulk update with orchestrator', { 
+      mode: 'updates' in input ? 'per-issue' : 'uniform',
+      issueCount: 'updates' in input ? input.updates.length : input.issueIds.length,
+      options: options || 'default'
+    });
+    
+    // Execute bulk update through orchestrator
+    // The orchestrator handles batching, concurrency control, and response optimization
+    const result = await orchestrator.execute(
+      input,
+      // Pass updateIssue as the update function
+      async (issueId: string, fields: Record<string, any>) => {
+        return await updateIssue(issueId, fields);
+      },
+      options
     );
     
-    // Separate fulfilled and rejected promises into successful and failed arrays
-    const successful: Array<{ issueId: string; issue: YouTrackIssue }> = [];
-    const failed: Array<{ issueId: string; error: string }> = [];
+    const duration = Date.now() - startTime;
     
-    results.forEach((result, index) => {
-      const issueId = updates[index].issueId;
-      
-      if (result.status === 'fulfilled') {
-        // Extract issue data from successful updates
-        successful.push(result.value);
-      } else {
-        // Extract error messages from failed updates
-        const errorMessage = result.reason instanceof Error 
-          ? result.reason.message 
-          : String(result.reason);
-        failed.push({ issueId, error: errorMessage });
-        
-        // Log individual failure
-        logger.warn('Issue update failed in bulk operation', {
-          issueId,
-          error: errorMessage
-        });
-      }
+    logger.info('Bulk update completed with orchestrator', {
+      total: result.summary.total,
+      succeeded: result.summary.succeeded,
+      failed: result.summary.failed,
+      duration,
+      batchCount: result.summary.batchCount
     });
     
-    logger.info('Bulk update completed', {
-      total: updates.length,
-      succeeded: successful.length,
-      failed: failed.length
-    });
-    
-    // Build summary object with total/succeeded/failed counts
-    return {
-      successful,
-      failed,
-      summary: {
-        total: updates.length,
-        succeeded: successful.length,
-        failed: failed.length
-      }
-    };
+    return result;
   } catch (error) {
     // Log error with context
     logger.error('Failed to execute bulk update', {
@@ -370,48 +358,4 @@ export async function getIssuesByAssignee(assigneeLogin: string, top: number = L
 export async function getOverdueIssues(projectKey?: string, top: number = LIMITS.DEFAULT_ISSUE_LIMIT): Promise<YouTrackIssue[]> {
   const { query, orderBy } = YouTrackQueryBuilder.overdueIssues(projectKey).limit(top).build();
   return executeSearch('getOverdueIssues', query, orderBy, top, { projectKey, limit: top });
-}
-
-// Helper function
-async function findProjectByKey(shortName: string): Promise<string> {
-  try {
-    logger.debug('Finding project by key', { projectKey: shortName });
-    
-    const data = await client().request(`/api/admin/projects?fields=id,shortName&query=${encodeURIComponent(shortName)}`);
-    const match = (data || []).find((p: any) => p.shortName === shortName) || data?.[0];
-    
-    if (!match) {
-      throw new MCPError(
-        `Project not found for key ${shortName}`,
-        ErrorType.YOUTRACK_API_ERROR,
-        {
-          code: "PROJECT_NOT_FOUND",
-          details: { projectKey: shortName },
-          suggestions: [
-            "Check if the project key is correct",
-            "Verify the project exists in YouTrack",
-            "Use listProjects to see available projects"
-          ]
-        }
-      );
-    }
-    
-    logger.debug('Project found', { projectKey: shortName, projectId: match.id });
-    
-    return match.id;
-  } catch (error) {
-    // Log error with context
-    logger.error('Failed to find project', {
-      operation: 'findProjectByKey',
-      projectKey: shortName,
-      error: error instanceof Error ? error.message : String(error)
-    });
-    
-    // Transform to MCPError if needed
-    if (!(error instanceof MCPError)) {
-      throw YouTrackErrorHandler.handleYouTrackError(error, 'findProjectByKey');
-    }
-    
-    throw error;
-  }
 }

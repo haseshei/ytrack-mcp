@@ -5,6 +5,7 @@ import { Project, User } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
 import { VALIDATION } from "../config/index.js";
 import { createLogger, LogLevel } from "../logging/logger.js";
+import { invalidateProjectCache, invalidateProjectCustomFieldsCache } from "./metadata-cache-integration.js";
 
 const client = () => getYouTrackClient();
 const logger = createLogger('Projects', LogLevel.INFO);
@@ -220,6 +221,9 @@ export async function createProject(options: ProjectCreationOptions): Promise<Pr
     if (options.workflow) {
       await setProjectWorkflow(createdProject.id, options.workflow);
     }
+
+    // Invalidate cache for the newly created project
+    invalidateProjectCache(createdProject.shortName);
 
     return {
       id: createdProject.id,
@@ -583,6 +587,9 @@ async function addAgileIssueTypes(projectId: string): Promise<void> {
           $type: 'IssueType'
         }
       });
+      
+      // Invalidate custom fields cache after adding issue type
+      invalidateProjectCustomFieldsCache(projectId);
     } catch (error) {
       logger.warn('Failed to add issue type to project', {
         typeName,
@@ -616,6 +623,9 @@ async function addParentChildFields(projectId: string): Promise<void> {
           $type: 'ProjectCustomField'
         }
       });
+      
+      // Invalidate custom fields cache after adding field
+      invalidateProjectCustomFieldsCache(projectId);
     } catch (error) {
       logger.warn('Failed to add parent-child field to project', {
         fieldName: field.name,
@@ -643,6 +653,9 @@ async function addDependencyFields(projectId: string): Promise<void> {
         $type: 'ProjectCustomField'
       }
     });
+    
+    // Invalidate custom fields cache after adding field
+    invalidateProjectCustomFieldsCache(projectId);
   } catch (error) {
     logger.warn('Failed to add dependency field to project', {
       projectId,

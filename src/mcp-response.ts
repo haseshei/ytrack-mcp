@@ -342,22 +342,20 @@ export class MCPResponseTransformer {
       
       // Issues - validate array elements before mapping
       if (firstItem.idReadable) {
-        const preview = data
-          .slice(0, 3)
+        const issueList = data
           .map(i => i?.idReadable)
           .filter(id => id !== null && id !== undefined)
           .join(', ');
-        return `Found ${data.length} issue${data.length === 1 ? '' : 's'}${preview ? `: ${preview}` : ''}${data.length > 3 ? '...' : ''}`;
+        return `Found ${data.length} issue${data.length === 1 ? '' : 's'}: ${issueList}`;
       }
       
       // Projects - validate array elements before mapping
       if (firstItem.shortName) {
-        const preview = data
-          .slice(0, 3)
+        const projectList = data
           .map(p => p?.shortName)
           .filter(name => name !== null && name !== undefined)
           .join(', ');
-        return `Found ${data.length} project${data.length === 1 ? '' : 's'}${preview ? `: ${preview}` : ''}${data.length > 3 ? '...' : ''}`;
+        return `Found ${data.length} project${data.length === 1 ? '' : 's'}: ${projectList}`;
       }
       
       // Comments - validate nested properties

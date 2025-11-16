@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.gitignore
+.kiro
+*.md
+tests
+coverage
+.env
+.env.*
+*.log
+.DS_Store
+Dockerfile
+.dockerignore

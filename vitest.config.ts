@@ -18,7 +18,8 @@ export default defineConfig({
       'tests/integration/bulk-update-optimized.test.ts',
       'tests/integration/error-resilience.test.ts',
       'tests/integration/articles.test.ts',
-      'tests/integration/article-hierarchy.test.ts'
+      'tests/integration/article-hierarchy.test.ts',
+      'tests/integration/article-management-fixes.test.ts'
     ],
     exclude: ['node_modules/**', 'dist/**'],
     testTimeout: 30000,

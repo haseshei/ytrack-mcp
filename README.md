@@ -740,16 +740,17 @@ The YouTrack MCP Server provides comprehensive article management capabilities t
 
 #### Available Actions
 
-The `manageArticles` tool provides 10 actions for managing articles:
+The `manageArticles` tool provides 11 actions for managing articles:
 
 | Action | Purpose | Use Case |
 |--------|---------|----------|
+| **listTags** | Discover available tags | Find valid tag names before creating/updating articles |
 | **list** | Browse articles without content | Discover available documentation |
 | **get** | Read full article content | View complete article with optional pagination |
-| **create** | Add new article | Create new documentation (optionally with parent) |
+| **create** | Add new article | Create new documentation (optionally with parent and tags) |
 | **update** | Replace entire content | Complete rewrite of small articles |
-| **appendContent** | Add text to end | Efficiently add content to large articles |
-| **prependContent** | Add text to beginning | Add introduction or updates to large articles |
+| **appendContent** | Add text to end | Efficiently add content to large articles (automatic whitespace) |
+| **prependContent** | Add text to beginning | Add introduction or updates to large articles (automatic whitespace) |
 | **replaceInContent** | Find and replace text | Update specific text across large articles |
 | **delete** | Remove article permanently | Delete outdated documentation |
 | **getChildren** | Get child articles | Browse sub-articles of a parent |
@@ -761,6 +762,131 @@ The `linkArticles` tool provides 2 actions for managing article relationships:
 |--------|---------|----------|
 | **setParent** | Link child to parent | Establish or change parent-child relationship |
 | **removeParent** | Unlink from parent | Make article top-level |
+
+#### Tag Workflow
+
+Articles can be categorized using tags. To use tags effectively, follow this workflow:
+
+**Step 1: Discover Available Tags**
+```typescript
+{
+  "action": "listTags",
+  "projectKey": "DOCS"
+}
+```
+
+**Response:**
+```json
+{
+  "tags": [
+    {"id": "0-1", "name": "documentation"},
+    {"id": "0-2", "name": "api"},
+    {"id": "0-3", "name": "tutorial"},
+    {"id": "0-4", "name": "internal"}
+  ],
+  "count": 4,
+  "projectKey": "DOCS"
+}
+```
+
+**Step 2: Create or Update Article with Tags**
+```typescript
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "API Authentication Guide",
+  "content": "# Authentication\n\nThis guide covers API authentication...",
+  "tags": ["documentation", "api"]  // Use exact tag names from listTags
+}
+```
+
+**Important Notes:**
+- **Always use `listTags` first** to discover available tag names
+- **Tag names are case-sensitive** and must match exactly
+- **Invalid tag names will cause an error** with helpful suggestions
+- **Projects without tags** can still create articles (just omit the tags parameter)
+
+**Error Example (Invalid Tag):**
+```json
+{
+  "error": "Invalid tag name(s): Documentation, API",
+  "code": "INVALID_TAG_NAMES",
+  "details": {
+    "invalidTags": ["Documentation", "API"],
+    "availableTags": ["documentation", "api", "tutorial", "internal"],
+    "projectKey": "DOCS"
+  },
+  "suggestions": [
+    "Use manageArticles with action 'listTags' to see available tags for project DOCS",
+    "Available tags: documentation, api, tutorial, internal"
+  ]
+}
+```
+
+#### Automatic Whitespace Handling
+
+When using `appendContent` or `prependContent`, the tool automatically handles whitespace to ensure proper markdown formatting:
+
+**Automatic Behavior (default):**
+- If neither existing content nor new content has newlines at the boundary, **two newlines are added** for proper paragraph spacing
+- If only one side has a newline, **one newline is added** to complete the spacing
+- If both sides have newlines, **no additional whitespace is added**
+- Empty content sections don't trigger whitespace addition
+
+**Example: Appending Content**
+```typescript
+// Existing content: "# Introduction\n\nWelcome to our guide."
+// New content: "## Getting Started\n\nLet's begin..."
+
+{
+  "action": "appendContent",
+  "articleId": "DOCS-A-1",
+  "content": "## Getting Started\n\nLet's begin..."
+}
+
+// Result: "# Introduction\n\nWelcome to our guide.\n\n## Getting Started\n\nLet's begin..."
+//         Two newlines automatically added ^^
+```
+
+**Manual Control:**
+```typescript
+{
+  "action": "appendContent",
+  "articleId": "DOCS-A-1",
+  "content": "\n\n## Getting Started\n\nLet's begin...",
+  "addWhitespace": false  // Disable automatic whitespace
+}
+```
+
+**When to Use Manual Control:**
+- You've already included proper whitespace in your content
+- You want precise control over formatting
+- You're appending inline content without paragraph breaks
+
+#### Accurate Metadata in Responses
+
+All mutation operations (create, update, append, prepend, replace) return accurate metadata about the article:
+
+**Response Fields:**
+- `hasContent`: Boolean indicating if article has content
+- `contentLength`: Exact character count of article content
+
+**Example Response:**
+```json
+{
+  "id": "226-5",
+  "idReadable": "DOCS-A-5",
+  "summary": "API Authentication Guide",
+  "project": {...},
+  "created": 1705406400000,
+  "updated": 1705406400000,
+  "hasContent": true,
+  "contentLength": 1247,
+  "tags": ["documentation", "api"]
+}
+```
+
+**Note:** For performance reasons, the `content` field is excluded from mutation responses. Use the `get` action to retrieve full content when needed.
 
 #### Action Selection Decision Tree
 
@@ -886,15 +1012,25 @@ Read full article content with optional pagination for large articles:
 
 ##### create - Create New Article
 
-Create a new article in a project:
+Create a new article in a project. To use tags, first discover available tags with `listTags`:
 
+**Step 1: Discover Tags (Recommended)**
+```typescript
+{
+  "action": "listTags",
+  "projectKey": "NP"
+}
+// Returns: ["documentation", "onboarding", "tutorial"]
+```
+
+**Step 2: Create Article with Tags**
 ```typescript
 {
   "action": "create",
   "projectKey": "NP",
   "summary": "Getting Started Guide",
   "content": "# Getting Started\n\nWelcome to our project...",
-  "tags": ["documentation", "onboarding"]
+  "tags": ["documentation", "onboarding"]  // Use exact names from listTags
 }
 ```
 
@@ -916,6 +1052,8 @@ Create a new article in a project:
 }
 ```
 
+**Note:** The response includes accurate `hasContent` and `contentLength` metadata. The `content` field is excluded for performance but can be retrieved using the `get` action.
+
 ##### update - Replace Entire Content
 
 Replace entire article content (use only for small articles or complete rewrites):
@@ -934,13 +1072,37 @@ Replace entire article content (use only for small articles or complete rewrites
 
 ##### appendContent - Add to End
 
-Efficiently add content to the end of an article (ideal for large articles):
+Efficiently add content to the end of an article (ideal for large articles). Whitespace is automatically handled for proper markdown formatting:
 
+**Example 1: Automatic Whitespace (default)**
 ```typescript
 {
   "action": "appendContent",
   "articleId": "NP-A-1",
-  "content": "\n\n## New Section\n\nAdditional content added to the end..."
+  "content": "## New Section\n\nAdditional content added to the end..."
+}
+// If existing content doesn't end with newline, two newlines are automatically added
+```
+
+**Example 2: Manual Whitespace Control**
+```typescript
+{
+  "action": "appendContent",
+  "articleId": "NP-A-1",
+  "content": "\n\n## New Section\n\nAdditional content...",
+  "addWhitespace": false  // You control the whitespace
+}
+```
+
+**Response:**
+```json
+{
+  "id": "226-0",
+  "idReadable": "NP-A-1",
+  "summary": "API Documentation",
+  "hasContent": true,
+  "contentLength": 12495,  // Accurate length after append
+  "updated": 1705406400000
 }
 ```
 
@@ -952,13 +1114,37 @@ Efficiently add content to the end of an article (ideal for large articles):
 
 ##### prependContent - Add to Beginning
 
-Efficiently add content to the beginning of an article:
+Efficiently add content to the beginning of an article. Whitespace is automatically handled:
 
+**Example 1: Automatic Whitespace (default)**
 ```typescript
 {
   "action": "prependContent",
   "articleId": "NP-A-1",
-  "content": "# Important Update\n\nThis article has been updated...\n\n---\n\n"
+  "content": "# Important Update\n\nThis article has been updated..."
+}
+// If new content doesn't end with newline, two newlines are automatically added
+```
+
+**Example 2: Manual Whitespace Control**
+```typescript
+{
+  "action": "prependContent",
+  "articleId": "NP-A-1",
+  "content": "# Important Update\n\nThis article has been updated...\n\n",
+  "addWhitespace": false  // You control the whitespace
+}
+```
+
+**Response:**
+```json
+{
+  "id": "226-0",
+  "idReadable": "NP-A-1",
+  "summary": "API Documentation",
+  "hasContent": true,
+  "contentLength": 12550,  // Accurate length after prepend
+  "updated": 1705406400000
 }
 ```
 
@@ -1026,26 +1212,36 @@ Permanently delete an article:
 ##### Pattern 1: Building Documentation Incrementally
 
 ```typescript
-// Step 1: Create article with initial content
+// Step 1: Discover available tags
+{
+  "action": "listTags",
+  "projectKey": "NP"
+}
+// Returns: ["documentation", "api", "reference"]
+
+// Step 2: Create article with initial content and tags
 {
   "action": "create",
   "projectKey": "NP",
   "summary": "API Reference",
-  "content": "# API Reference\n\n## Overview\n\nThis document describes our API..."
+  "content": "# API Reference\n\n## Overview\n\nThis document describes our API...",
+  "tags": ["documentation", "api", "reference"]
 }
 
-// Step 2: Append authentication section
+// Step 3: Append authentication section (automatic whitespace)
 {
   "action": "appendContent",
   "articleId": "NP-A-3",
-  "content": "\n\n## Authentication\n\nAll API requests require authentication..."
+  "content": "## Authentication\n\nAll API requests require authentication..."
+  // Two newlines automatically added before this content
 }
 
-// Step 3: Append endpoints section
+// Step 4: Append endpoints section (automatic whitespace)
 {
   "action": "appendContent",
   "articleId": "NP-A-3",
-  "content": "\n\n## Endpoints\n\n### GET /api/users\n\nRetrieve user list..."
+  "content": "## Endpoints\n\n### GET /api/users\n\nRetrieve user list..."
+  // Two newlines automatically added before this content
 }
 ```
 
@@ -1067,12 +1263,25 @@ Permanently delete an article:
   "searchText": "Version 1.0 API",
   "replaceWith": "Version 2.0 API"
 }
+// Response includes accurate contentLength after replacement
 
-// Step 3: Add update notice at beginning
+// Step 3: Add update notice at beginning (automatic whitespace)
 {
   "action": "prependContent",
   "articleId": "NP-A-1",
-  "content": "> **Updated:** This document has been updated for Version 2.0\n\n"
+  "content": "> **Updated:** This document has been updated for Version 2.0"
+  // Two newlines automatically added after this content
+}
+
+// Step 4: Update tags to reflect changes
+{
+  "action": "listTags",
+  "projectKey": "NP"
+}
+{
+  "action": "update",
+  "articleId": "NP-A-1",
+  "tags": ["documentation", "api", "v2", "updated"]
 }
 ```
 
@@ -1170,7 +1379,14 @@ For large articles (> 5000 characters), use pagination to read content in manage
 ##### Scenario 1: Creating Team Documentation
 
 ```typescript
-// Create main documentation article
+// Step 1: Discover available tags
+{
+  "action": "listTags",
+  "projectKey": "TEAM"
+}
+// Returns: ["onboarding", "documentation", "internal"]
+
+// Step 2: Create main documentation article with tags
 {
   "action": "create",
   "projectKey": "TEAM",
@@ -1179,50 +1395,73 @@ For large articles (> 5000 characters), use pagination to read content in manage
   "tags": ["onboarding", "documentation"]
 }
 
-// Add sections incrementally
+// Step 3: Add sections incrementally (automatic whitespace)
 {
   "action": "appendContent",
   "articleId": "TEAM-A-1",
-  "content": "\n\n## Development Setup\n\nFollow these steps..."
+  "content": "## Development Setup\n\nFollow these steps..."
+  // Whitespace automatically added
 }
 
 {
   "action": "appendContent",
   "articleId": "TEAM-A-1",
-  "content": "\n\n## Team Processes\n\nOur team follows these processes..."
+  "content": "## Team Processes\n\nOur team follows these processes..."
+  // Whitespace automatically added
 }
 ```
 
 ##### Scenario 2: Maintaining API Documentation
 
 ```typescript
-// Update API version across all documentation
+// Step 1: Update API version across all documentation
 {
   "action": "replaceInContent",
   "articleId": "API-A-1",
   "searchText": "v1.0",
   "replaceWith": "v2.0"
 }
+// Response includes accurate contentLength after replacement
 
-// Add deprecation notice
+// Step 2: Add deprecation notice (automatic whitespace)
 {
   "action": "prependContent",
   "articleId": "API-A-1",
-  "content": "> **Deprecation Notice:** v1.0 will be sunset on 2024-12-31\n\n"
+  "content": "> **Deprecation Notice:** v1.0 will be sunset on 2024-12-31"
+  // Whitespace automatically added after notice
 }
 
-// Append migration guide
+// Step 3: Append migration guide (automatic whitespace)
 {
   "action": "appendContent",
   "articleId": "API-A-1",
-  "content": "\n\n## Migration from v1.0 to v2.0\n\nFollow these steps..."
+  "content": "## Migration from v1.0 to v2.0\n\nFollow these steps..."
+  // Whitespace automatically added before guide
+}
+
+// Step 4: Update tags to reflect version
+{
+  "action": "listTags",
+  "projectKey": "API"
+}
+{
+  "action": "update",
+  "articleId": "API-A-1",
+  "tags": ["api", "documentation", "v2", "migration"]
 }
 ```
 
 ##### Scenario 3: Meeting Notes Management
 
 ```typescript
-// Create meeting notes article
+// Step 1: Discover available tags
+{
+  "action": "listTags",
+  "projectKey": "TEAM"
+}
+// Returns: ["meetings", "2024", "internal"]
+
+// Step 2: Create meeting notes article with tags
 {
   "action": "create",
   "projectKey": "TEAM",
@@ -1231,11 +1470,19 @@ For large articles (> 5000 characters), use pagination to read content in manage
   "tags": ["meetings", "2024"]
 }
 
-// Add each meeting's notes
+// Step 3: Add each meeting's notes (automatic whitespace)
 {
   "action": "appendContent",
   "articleId": "TEAM-A-5",
-  "content": "\n\n## Meeting - January 15, 2024\n\n### Attendees\n- John\n- Jane\n\n### Discussion\n..."
+  "content": "## Meeting - January 15, 2024\n\n### Attendees\n- John\n- Jane\n\n### Discussion\n..."
+  // Whitespace automatically added
+}
+
+{
+  "action": "appendContent",
+  "articleId": "TEAM-A-5",
+  "content": "## Meeting - January 22, 2024\n\n### Attendees\n- John\n- Jane\n- Bob\n\n### Discussion\n..."
+  // Whitespace automatically added
 }
 ```
 
@@ -2011,6 +2258,139 @@ export BULK_UPDATE_KEEP_ALIVE_TIMEOUT_MS=120000
 ```
 
 See [Troubleshooting Guide](docs/BULK_UPDATE_TROUBLESHOOTING.md) for detailed solutions.
+
+#### Article Tag Issues
+
+**Symptoms**: Tag-related errors when creating or updating articles
+
+**Log Example**:
+```json
+{
+  "timestamp": "2024-01-15T10:30:45.123Z",
+  "level": "ERROR",
+  "message": "Invalid tag name(s): Documentation",
+  "component": "Articles",
+  "error": "INVALID_TAG_NAMES",
+  "invalidTags": ["Documentation"],
+  "availableTags": ["documentation", "api", "tutorial"]
+}
+```
+
+**Solutions**:
+
+1. **Invalid Tag Names**:
+```typescript
+// Step 1: Discover available tags first
+{
+  "action": "listTags",
+  "projectKey": "DOCS"
+}
+
+// Step 2: Use exact tag names (case-sensitive)
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "My Article",
+  "tags": ["documentation", "api"]  // Must match exactly
+}
+```
+
+2. **Project Has No Tags**:
+```typescript
+// Option 1: Create article without tags
+{
+  "action": "create",
+  "projectKey": "DOCS",
+  "summary": "My Article",
+  "content": "..."
+  // Omit tags parameter
+}
+
+// Option 2: Create tags in YouTrack first, then use listTags
+```
+
+3. **Tag Cache Issues**:
+```bash
+# Tags are cached for 5 minutes
+# If tags were just created in YouTrack, wait briefly or retry
+# The system automatically refreshes cache on tag resolution failure
+```
+
+#### Article Whitespace Issues
+
+**Symptoms**: Malformed markdown with missing line breaks or extra whitespace
+
+**Solutions**:
+
+1. **Missing Line Breaks Between Sections**:
+```typescript
+// Let automatic whitespace handling fix it (default)
+{
+  "action": "appendContent",
+  "articleId": "DOCS-A-1",
+  "content": "## New Section\n\nContent..."
+  // addWhitespace: true is default
+}
+```
+
+2. **Too Much Whitespace**:
+```typescript
+// Disable automatic whitespace if you've already added it
+{
+  "action": "appendContent",
+  "articleId": "DOCS-A-1",
+  "content": "\n\n## New Section\n\nContent...",
+  "addWhitespace": false
+}
+```
+
+3. **Inline Content Without Paragraph Breaks**:
+```typescript
+// Use addWhitespace: false for inline additions
+{
+  "action": "appendContent",
+  "articleId": "DOCS-A-1",
+  "content": " and more text",
+  "addWhitespace": false
+}
+```
+
+#### Article Metadata Issues
+
+**Symptoms**: Incorrect `hasContent` or `contentLength` values
+
+**Solutions**:
+
+1. **Metadata Seems Incorrect After Mutation**:
+```typescript
+// Mutation responses now return accurate metadata
+// If you need to verify, use get action:
+{
+  "action": "get",
+  "articleId": "DOCS-A-1"
+}
+```
+
+2. **Content Field Missing in Response**:
+```typescript
+// This is expected for performance reasons
+// Mutation responses exclude content field but include accurate metadata
+// Use get action to retrieve full content:
+{
+  "action": "get",
+  "articleId": "DOCS-A-1"
+}
+```
+
+3. **Need Content Length Before Reading**:
+```typescript
+// List action provides contentLength without loading content
+{
+  "action": "list",
+  "top": 50
+}
+// Response includes hasContent and contentLength for each article
+```
 
 ### Performance Monitoring
 

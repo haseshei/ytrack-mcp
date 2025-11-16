@@ -94,6 +94,14 @@ export interface Attachment {
 }
 
 /**
+ * YouTrack Tag entity
+ */
+export interface YouTrackTag {
+  id: string;                    // Tag ID (e.g., "0-1")
+  name: string;                  // Tag name (e.g., "documentation")
+}
+
+/**
  * YouTrack Article entity
  */
 export interface YouTrackArticle {

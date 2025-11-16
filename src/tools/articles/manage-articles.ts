@@ -6,13 +6,29 @@ import { LIMITS, VALIDATION } from "../../config/index.js";
 
 registerTool(
   "manageArticles",
-  "Manage YouTrack knowledge base articles with hierarchy support. Actions: 'list' (browse all articles without content), 'get' (read full article content with optional pagination), 'create' (add new article, optionally as child of parent), 'update' (replace entire article content - use only for small articles or complete rewrites, can move article in hierarchy), 'appendContent' (add text to end of article - efficient for large articles), 'prependContent' (add text to beginning of article), 'replaceInContent' (find and replace text in article), 'getChildren' (retrieve child articles of a parent), 'getParent' (retrieve parent article of a child), 'delete' (remove article permanently). Use append/prepend/replace actions for large articles to avoid sending full content. Use parentArticleId parameter to create hierarchical article structures.",
+  "Manage YouTrack knowledge base articles with hierarchy support. " +
+  "IMPORTANT: To use tags, first call action 'listTags' to discover available tag names for the project. " +
+  "Actions: " +
+  "'listTags' (discover available tags for a project - use this BEFORE creating/updating articles with tags), " +
+  "'list' (browse all articles without content), " +
+  "'get' (read full article content with optional pagination), " +
+  "'create' (add new article, optionally as child of parent, with tags from listTags), " +
+  "'update' (replace entire article content - use only for small articles or complete rewrites, can move article in hierarchy or change tags), " +
+  "'appendContent' (add text to end of article - efficient for large articles, automatically handles whitespace), " +
+  "'prependContent' (add text to beginning of article, automatically handles whitespace), " +
+  "'replaceInContent' (find and replace text in article), " +
+  "'getChildren' (retrieve child articles of a parent), " +
+  "'getParent' (retrieve parent article of a child), " +
+  "'delete' (remove article permanently). " +
+  "Use append/prepend/replace actions for large articles to avoid sending full content. " +
+  "Use parentArticleId parameter to create hierarchical article structures. " +
+  "Example workflow: 1) listTags(projectKey='TH') to see available tags, 2) create(projectKey='TH', summary='Guide', tags=['documentation', 'api'])",
   "articles",
   {
     action: {
       type: "string",
-      description: "Action to perform: 'list' (browse articles), 'get' (read article), 'create' (new article), 'update' (replace entire content), 'appendContent' (add to end), 'prependContent' (add to beginning), 'replaceInContent' (find/replace text), 'getChildren' (get child articles), 'getParent' (get parent article), 'delete' (remove article)",
-      enum: ["list", "get", "create", "update", "appendContent", "prependContent", "replaceInContent", "getChildren", "getParent", "delete"],
+      description: "Action to perform: 'listTags' (discover tags), 'list' (browse articles), 'get' (read article), 'create' (new article), 'update' (replace entire content), 'appendContent' (add to end), 'prependContent' (add to beginning), 'replaceInContent' (find/replace text), 'getChildren' (get child articles), 'getParent' (get parent article), 'delete' (remove article)",
+      enum: ["listTags", "list", "get", "create", "update", "appendContent", "prependContent", "replaceInContent", "getChildren", "getParent", "delete"],
       required: true
     },
     // For 'list' action
@@ -74,7 +90,7 @@ registerTool(
     },
     tags: {
       type: "array",
-      description: "Article tags for categorization - optional for 'create' and 'update' actions",
+      description: "Article tags for categorization - optional for 'create' and 'update' actions. IMPORTANT: Use 'listTags' action first to discover available tag names for the project. Tag names must match exactly (case-sensitive). Example: First call listTags(projectKey='TH') to see ['documentation', 'api', 'tutorial'], then use tags=['documentation', 'api'] when creating article.",
       items: { type: "string" },
       required: false
     },
@@ -94,13 +110,37 @@ registerTool(
       type: "string",
       description: "Parent article ID (e.g., 'NP-A-1') to create hierarchical article structures. For 'create': creates article as child of parent. For 'update': moves article to new parent (use null to make top-level). Optional - omit to create/keep as top-level article.",
       required: false
+    },
+    // For whitespace control in append/prepend operations
+    addWhitespace: {
+      type: "boolean",
+      description: "Whether to automatically add whitespace between content sections for proper markdown formatting (default: true). When true, appendContent and prependContent will add two newlines between sections if neither has trailing/leading newlines. Set to false for manual whitespace control.",
+      default: true,
+      required: false
     }
   },
-  async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith, parentArticleId }) => {
+  async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith, parentArticleId, addWhitespace }) => {
     switch (action) {
+      case "listTags":
+        // Discover available tags for a project
+        if (!projectKey) {
+          throw new Error("projectKey is required for 'listTags' action");
+        }
+        return Articles.listProjectTags(projectKey);
+
       case "list":
         // Browse articles without content - fast discovery
-        return Articles.listArticles(skip, top);
+        const articles = await Articles.listArticles(skip, top);
+        return {
+          articles,
+          count: articles.length,
+          note: "Article content is excluded from list results for performance. Use 'get' action with articleId to retrieve full article content.",
+          pagination: {
+            skip,
+            top,
+            returned: articles.length
+          }
+        };
 
       case "get":
         // Read full article content with optional pagination
@@ -119,13 +159,23 @@ registerTool(
         if (!projectKey || !summary) {
           throw new Error("projectKey and summary are required for 'create' action");
         }
-        return Articles.createArticle({
+        const createdArticle = await Articles.createArticle({
           projectKey,
           summary,
           content,
           tags,
           parentArticleId
         });
+        return {
+          article: createdArticle,
+          success: true,
+          message: `Article created successfully: ${createdArticle.idReadable}`,
+          metadata: {
+            hasContent: createdArticle.hasContent,
+            contentLength: createdArticle.contentLength
+          },
+          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
+        };
 
       case "update":
         // Replace entire article content - use only for small articles or complete rewrites
@@ -143,7 +193,17 @@ registerTool(
           throw new Error("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action");
         }
         
-        return Articles.updateArticle(articleId, updates);
+        const updatedArticle = await Articles.updateArticle(articleId, updates);
+        return {
+          article: updatedArticle,
+          success: true,
+          message: `Article updated successfully: ${updatedArticle.idReadable}`,
+          metadata: {
+            hasContent: updatedArticle.hasContent,
+            contentLength: updatedArticle.contentLength
+          },
+          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
+        };
 
       case "appendContent":
         // Add content to end of article - efficient for large articles
@@ -153,7 +213,17 @@ registerTool(
         if (!content) {
           throw new Error("content is required for 'appendContent' action - provide the text to append");
         }
-        return Articles.appendContent(articleId, content);
+        const appendedArticle = await Articles.appendContent(articleId, content, addWhitespace ?? true);
+        return {
+          article: appendedArticle,
+          success: true,
+          message: `Content appended successfully to article: ${appendedArticle.idReadable}`,
+          metadata: {
+            hasContent: appendedArticle.hasContent,
+            contentLength: appendedArticle.contentLength
+          },
+          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
+        };
 
       case "prependContent":
         // Add content to beginning of article - efficient for large articles
@@ -163,7 +233,17 @@ registerTool(
         if (!content) {
           throw new Error("content is required for 'prependContent' action - provide the text to prepend");
         }
-        return Articles.prependContent(articleId, content);
+        const prependedArticle = await Articles.prependContent(articleId, content, addWhitespace ?? true);
+        return {
+          article: prependedArticle,
+          success: true,
+          message: `Content prepended successfully to article: ${prependedArticle.idReadable}`,
+          metadata: {
+            hasContent: prependedArticle.hasContent,
+            contentLength: prependedArticle.contentLength
+          },
+          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
+        };
 
       case "replaceInContent":
         // Find and replace text in article - efficient for large articles
@@ -173,7 +253,17 @@ registerTool(
         if (!searchText || !replaceWith) {
           throw new Error("searchText and replaceWith are required for 'replaceInContent' action");
         }
-        return Articles.replaceInContent(articleId, searchText, replaceWith);
+        const replacedArticle = await Articles.replaceInContent(articleId, searchText, replaceWith);
+        return {
+          article: replacedArticle,
+          success: true,
+          message: `Content replaced successfully in article: ${replacedArticle.idReadable}`,
+          metadata: {
+            hasContent: replacedArticle.hasContent,
+            contentLength: replacedArticle.contentLength
+          },
+          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
+        };
 
       case "getChildren":
         // Get child articles of a parent article
@@ -201,7 +291,7 @@ registerTool(
         };
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete`);
+        throw new Error(`Invalid action: ${action}. Must be one of: listTags, list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete`);
     }
   },
   {

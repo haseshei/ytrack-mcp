@@ -233,7 +233,7 @@ export class MCPResponseTransformer {
   /**
    * Generate contextual follow-up suggestions
    */
-  private static generateFollowUpSuggestions(data: any, context?: ChatGPTInvocationContext): string[] {
+  private static generateFollowUpSuggestions(data: any, _context?: ChatGPTInvocationContext): string[] {
     const suggestions: string[] = [];
     
     // Add null safety checks for array access
@@ -289,7 +289,7 @@ export class MCPResponseTransformer {
   /**
    * Generate contextual help based on data and context
    */
-  private static generateContextualHelp(data: any, context?: ChatGPTInvocationContext): string {
+  private static generateContextualHelp(data: any, _context?: ChatGPTInvocationContext): string {
     // Add null safety check for data
     if (!data) {
       return "No data available. Please check your request parameters.";
@@ -300,7 +300,7 @@ export class MCPResponseTransformer {
     }
     
     // Add null safety checks for nested properties
-    if (context?.userIntent && typeof context.userIntent === 'string' && context.userIntent.includes('search') && Array.isArray(data)) {
+    if (_context?.userIntent && typeof _context.userIntent === 'string' && _context.userIntent.includes('search') && Array.isArray(data)) {
       return `Found ${data.length} result${data.length === 1 ? '' : 's'}. Use specific issue IDs to get more details.`;
     }
     
@@ -404,6 +404,18 @@ export class MCPResponseTransformer {
           .join(', ');
         const more = data.length > 5 ? ` and ${data.length - 5} more` : '';
         return `Found ${data.length} article${data.length === 1 ? '' : 's'}: ${articleList}${more}`;
+      }
+      
+      // Tags - validate tag properties
+      if (firstItem.id && firstItem.name && typeof firstItem.name === 'string') {
+        if (data.length === 0) {
+          return `No tags found`;
+        }
+        const tagList = data
+          .map(t => t?.name)
+          .filter(name => name !== null && name !== undefined)
+          .join(', ');
+        return `Found ${data.length} tag${data.length === 1 ? '' : 's'}: ${tagList}`;
       }
       
       return `${operation} returned ${data.length} item${data.length === 1 ? '' : 's'}`;

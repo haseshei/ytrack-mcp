@@ -16,95 +16,104 @@ const mockProjectTags = [
   { id: '0-3', name: 'tutorial' }
 ];
 
+// Mock the metadata cache integration
+vi.mock('../../src/youtrack/metadata-cache-integration.js', () => ({
+  findProjectByKeyCached: vi.fn(async (projectKey: string) => {
+    if (projectKey === 'TEST') return 'test-project-id';
+    if (projectKey === 'EMPTY') return 'empty-project-id';
+    if (projectKey === 'INVALID') throw new Error('Project not found');
+    return `${projectKey.toLowerCase()}-project-id`;
+  })
+}));
+
+// Mock the undici request function
+vi.mock('undici', () => ({
+  request: vi.fn(async (url: string, options: any) => {
+    const path = url.replace(/^https?:\/\/[^/]+/, '');
+    const method = options?.method || 'GET';
+    
+    let statusCode = 200;
+    let responseBody: any = {};
+    
+    // Projects endpoint
+    if (path.startsWith('/api/admin/projects')) {
+      if (path.includes('/tags')) {
+        // List project tags
+        const projectId = path.match(/\/api\/admin\/projects\/([^/]+)\/tags/)?.[1];
+        if (projectId === 'test-project-id') {
+          responseBody = mockProjectTags;
+        } else if (projectId === 'empty-project-id') {
+          responseBody = [];
+        } else {
+          statusCode = 404;
+          responseBody = { error: 'Project not found' };
+        }
+      } else if (path.includes('TEST')) {
+        responseBody = { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' };
+      } else if (path.includes('EMPTY')) {
+        responseBody = { id: 'empty-project-id', shortName: 'EMPTY', name: 'Empty Project' };
+      } else {
+        statusCode = 404;
+        responseBody = { error: 'Project not found' };
+      }
+    }
+    // Articles endpoint
+    else if (path.startsWith('/api/articles')) {
+      const body = options?.body ? JSON.parse(options.body) : {};
+      
+      if (method === 'POST' && !path.includes('/')) {
+        // Create article
+        responseBody = {
+          id: 'article-1',
+          idReadable: 'TEST-A-1',
+          summary: body.summary,
+          content: body.content || '',
+          project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+          tags: body.tags || [],
+          created: Date.now(),
+          updated: Date.now()
+        };
+      } else if (method === 'GET' && path.includes('TEST-A-1')) {
+        // Get article
+        responseBody = {
+          id: 'article-1',
+          idReadable: 'TEST-A-1',
+          summary: 'Test Article',
+          content: 'Existing content',
+          project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+          tags: [],
+          created: Date.now(),
+          updated: Date.now()
+        };
+      } else if (method === 'POST' && path.includes('TEST-A-1')) {
+        // Update article
+        responseBody = {
+          id: 'article-1',
+          idReadable: 'TEST-A-1',
+          summary: body.summary || 'Test Article',
+          content: body.content || 'Updated content',
+          project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+          tags: body.tags || [],
+          created: Date.now() - 1000,
+          updated: Date.now()
+        };
+      }
+    }
+    
+    return {
+      statusCode,
+      body: {
+        text: async () => JSON.stringify(responseBody)
+      }
+    };
+  })
+}));
+
 describe('Article Management Fixes - Integration Tests', () => {
   let protocolHandler: MCPProtocolHandler;
-  let mockRequest: any;
 
   beforeAll(() => {
     setupMockEnvironment();
-    
-    // Mock the undici request function
-    vi.mock('undici', () => ({
-      request: vi.fn(async (url: string, options: any) => {
-        const path = url.replace(/^https?:\/\/[^/]+/, '');
-        const method = options?.method || 'GET';
-        
-        let statusCode = 200;
-        let responseBody: any = {};
-        
-        // Projects endpoint
-        if (path.startsWith('/api/admin/projects')) {
-          if (path.includes('/tags')) {
-            // List project tags
-            const projectId = path.match(/\/api\/admin\/projects\/([^/]+)\/tags/)?.[1];
-            if (projectId === 'test-project-id') {
-              responseBody = mockProjectTags;
-            } else if (projectId === 'empty-project-id') {
-              responseBody = [];
-            } else {
-              statusCode = 404;
-              responseBody = { error: 'Project not found' };
-            }
-          } else if (path.includes('TEST')) {
-            responseBody = { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' };
-          } else if (path.includes('EMPTY')) {
-            responseBody = { id: 'empty-project-id', shortName: 'EMPTY', name: 'Empty Project' };
-          } else {
-            statusCode = 404;
-            responseBody = { error: 'Project not found' };
-          }
-        }
-        // Articles endpoint
-        else if (path.startsWith('/api/articles')) {
-          const body = options?.body ? JSON.parse(options.body) : {};
-          
-          if (method === 'POST' && !path.includes('/')) {
-            // Create article
-            responseBody = {
-              id: 'article-1',
-              idReadable: 'TEST-A-1',
-              summary: body.summary,
-              content: body.content || '',
-              project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
-              tags: body.tags || [],
-              created: Date.now(),
-              updated: Date.now()
-            };
-          } else if (method === 'GET' && path.includes('TEST-A-1')) {
-            // Get article
-            responseBody = {
-              id: 'article-1',
-              idReadable: 'TEST-A-1',
-              summary: 'Test Article',
-              content: 'Existing content',
-              project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
-              tags: [],
-              created: Date.now(),
-              updated: Date.now()
-            };
-          } else if (method === 'POST' && path.includes('TEST-A-1')) {
-            // Update article
-            responseBody = {
-              id: 'article-1',
-              idReadable: 'TEST-A-1',
-              summary: body.summary || 'Test Article',
-              content: body.content || 'Updated content',
-              project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
-              tags: body.tags || [],
-              created: Date.now() - 1000,
-              updated: Date.now()
-            };
-          }
-        }
-        
-        return {
-          statusCode,
-          body: {
-            text: async () => JSON.stringify(responseBody)
-          }
-        };
-      })
-    }));
   });
 
   afterAll(() => {

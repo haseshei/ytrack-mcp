@@ -49,6 +49,10 @@ export const LIMITS = {
   MAX_RECENT_DAYS: 365,
   /** Number of tools to return per page in tools/list */
   TOOLS_LIST_PAGE_SIZE: 100,
+  /** Default number of articles to return in list results */
+  DEFAULT_ARTICLE_LIMIT: 42,
+  /** Maximum number of articles allowed in a single request */
+  MAX_ARTICLE_LIMIT: 100,
 } as const;
 
 /**
@@ -178,6 +182,10 @@ export const VALIDATION = {
   MAX_PORT: 65535,
   /** Template application delay in milliseconds */
   TEMPLATE_APPLICATION_DELAY: 1000,
+  /** Maximum article summary/title length */
+  MAX_ARTICLE_SUMMARY_LENGTH: 255,
+  /** Maximum article content length (32KB) */
+  MAX_ARTICLE_CONTENT_LENGTH: 32768,
 } as const;
 
 /**

@@ -135,10 +135,25 @@ export function generateMcpSchema(params: Record<string, ToolParam>): any {
         
         for (const [propName, propDef] of Object.entries(param.items.properties)) {
           const propParam = propDef as ToolParam;
-          itemProperties[propName] = {
+          const propProperty: any = {
             type: propParam.type,
             description: propParam.description
           };
+          
+          // Handle nested arrays (like tags property)
+          if (propParam.type === 'array' && propParam.items) {
+            propProperty.items = { type: propParam.items.type };
+          }
+          
+          // Handle other constraints
+          if (propParam.minimum !== undefined) propProperty.minimum = propParam.minimum;
+          if (propParam.maximum !== undefined) propProperty.maximum = propParam.maximum;
+          if (propParam.minLength !== undefined) propProperty.minLength = propParam.minLength;
+          if (propParam.maxLength !== undefined) propProperty.maxLength = propParam.maxLength;
+          if (propParam.pattern !== undefined) propProperty.pattern = propParam.pattern;
+          if (propParam.enum !== undefined) propProperty.enum = propParam.enum;
+          
+          itemProperties[propName] = propProperty;
           if (param.items.required?.includes(propName)) {
             itemRequired.push(propName);
           }

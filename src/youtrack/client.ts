@@ -1,7 +1,7 @@
 // Core YouTrack API client with consistent patterns
 
 import { request } from "undici";
-import { YouTrackConfig, ApiResponse, YouTrackIssue, CustomField } from "./types.js";
+import { YouTrackConfig, ApiResponse, YouTrackIssue, YouTrackArticle, CustomField } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
 import { HTTP_STATUS, TIMEOUTS } from "../config/index.js";
 import { Logger, createLogger, LogLevel } from "../logging/logger.js";
@@ -335,7 +335,7 @@ export class YouTrackClient {
   }
 
   // Standardized field selection for different entity types
-  getStandardFields(entityType: 'issue' | 'project' | 'user' | 'comment' | 'workItem' | 'attachment', includeDescription: boolean = false): string {
+  getStandardFields(entityType: 'issue' | 'project' | 'user' | 'comment' | 'workItem' | 'attachment' | 'article', includeDescription: boolean = false): string {
     const fieldMaps = {
       // For search: exclude description to improve performance (descriptions can be very long)
       // For getIssue: include description when explicitly requested
@@ -346,7 +346,12 @@ export class YouTrackClient {
       user: 'login,fullName,email',
       comment: 'id,text,author(login,fullName),created,updated',
       workItem: 'id,duration(minutes),text,date,author(login,fullName),type(name)',
-      attachment: 'id,name,size,mimeType,url,author(login,fullName),created'
+      attachment: 'id,name,size,mimeType,url,author(login,fullName),created',
+      // For list: exclude content to improve performance (content can be very long)
+      // For getArticle: include content when explicitly requested
+      article: includeDescription
+        ? 'id,idReadable,summary,content,project(id,shortName,name),reporter(login,fullName),created,updated,updatedBy(login,fullName),hasStar,visibility(permittedGroups(name),permittedUsers(login)),tags(name),parentArticle(id,idReadable,summary),childArticles(id,idReadable,summary,hasChildren),hasChildren,ordinal'
+        : 'id,idReadable,summary,project(id,shortName,name),reporter(login,fullName),created,updated,hasStar,tags(name),parentArticle(id,idReadable,summary),hasChildren,ordinal'
     };
     return fieldMaps[entityType];
   }
@@ -440,6 +445,47 @@ export class YouTrackClient {
 
   private extractAssignee(issue: any): any {
     return issue.customFields?.find((f: any) => f.name === 'Assignee')?.value || null;
+  }
+
+  /**
+   * Transform article response data with computed fields
+   * @param article - Raw article data from YouTrack API
+   * @returns Transformed article with computed fields
+   */
+  transformArticle(article: any): YouTrackArticle {
+    return {
+      id: article.id,
+      idReadable: article.idReadable,
+      summary: article.summary,
+      content: article.content,
+      project: article.project,
+      reporter: article.reporter,
+      created: article.created,
+      updated: article.updated,
+      updatedBy: article.updatedBy,
+      hasStar: article.hasStar,
+      visibility: article.visibility,
+      tags: article.tags?.map((t: any) => t.name) || [],
+      // Hierarchy fields
+      parentArticle: article.parentArticle || null,
+      childArticles: article.childArticles || undefined,
+      hasChildren: article.hasChildren || false,
+      ordinal: article.ordinal,
+      // Computed fields
+      hasContent: !!article.content,
+      contentLength: article.content?.length || 0,
+      isRecent: this.isRecentlyUpdated(article.updated)
+    };
+  }
+
+  /**
+   * Check if article was updated recently (within 7 days)
+   * @param timestamp - Update timestamp in milliseconds
+   * @returns True if updated within last 7 days
+   */
+  private isRecentlyUpdated(timestamp: number): boolean {
+    const sevenDaysAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
+    return timestamp > sevenDaysAgo;
   }
 }
 

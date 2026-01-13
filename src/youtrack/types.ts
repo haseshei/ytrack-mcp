@@ -93,6 +93,94 @@ export interface Attachment {
   $type: "IssueAttachment";
 }
 
+/**
+ * YouTrack Tag entity
+ */
+export interface YouTrackTag {
+  id: string;                    // Tag ID (e.g., "0-1")
+  name: string;                  // Tag name (e.g., "documentation")
+}
+
+/**
+ * YouTrack Article entity
+ */
+export interface YouTrackArticle {
+  id: string;                    // Database ID (e.g., "226-0")
+  idReadable: string;            // Human-readable ID (e.g., "NP-A-1")
+  summary: string;               // Article title
+  content?: string;              // Article body (markdown)
+  project: {                     // Project containing the article
+    id: string;
+    shortName: string;
+    name: string;
+  };
+  reporter?: {                   // Article creator
+    login: string;
+    fullName: string;
+  };
+  created: number;               // Creation timestamp (ms)
+  updated: number;               // Last update timestamp (ms)
+  updatedBy?: {                  // Last updater
+    login: string;
+    fullName: string;
+  };
+  hasStar: boolean;              // Whether current user starred the article
+  visibility?: {                 // Access control
+    permittedGroups?: Array<{ name: string }>;
+    permittedUsers?: Array<{ login: string }>;
+  };
+  tags: string[];                // Article tags
+  
+  // Hierarchy fields
+  parentArticle?: {              // Parent article (null for top-level)
+    id: string;
+    idReadable: string;
+    summary: string;
+  } | null;
+  childArticles?: Array<{        // Direct child articles (sub-articles)
+    id: string;
+    idReadable: string;
+    summary: string;
+    hasChildren: boolean;
+  }>;
+  hasChildren: boolean;          // Whether article has child articles
+  ordinal?: number;              // Position in tree
+  
+  // Computed fields
+  hasContent: boolean;           // Whether article has content
+  contentLength: number;         // Content length in characters
+  isRecent: boolean;             // Updated within last 7 days
+}
+
+/**
+ * Article creation input
+ */
+export interface ArticleCreateInput {
+  projectKey: string;            // Project short name
+  summary: string;               // Article title (required)
+  content?: string;              // Article body (optional)
+  visibility?: {                 // Access control (optional)
+    permittedGroups?: string[];
+    permittedUsers?: string[];
+  };
+  tags?: string[];               // Article tags (optional)
+  parentArticleId?: string;      // Parent article ID (optional, for hierarchy)
+}
+
+/**
+ * Article update input
+ */
+export interface ArticleUpdateInput {
+  summary?: string;              // New title
+  content?: string;              // New content
+  visibility?: {                 // New visibility settings
+    permittedGroups?: string[];
+    permittedUsers?: string[];
+  };
+  tags?: string[];               // New tags
+  parentArticleId?: string | null; // New parent article ID (null to make top-level)
+}
+
 // Bulk update types
 export interface UniformBulkUpdate {
   issueIds: string[];

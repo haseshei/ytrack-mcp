@@ -219,7 +219,7 @@ export class StdioTransport extends BaseTransport {
     }
   }
   
-  private handleStdinData(chunk: string): void {
+  private async handleStdinData(chunk: string): Promise<void> {
     try {
       // Accumulate incoming data in buffer since stdin may deliver data in chunks
       // A single JSON message might arrive across multiple data events
@@ -251,8 +251,9 @@ export class StdioTransport extends BaseTransport {
         this.buffer = this.buffer.slice(newlineIndex + 1);
         
         // Process non-empty lines (skip blank lines)
+        // await ensures messages are processed sequentially, preserving JSON-RPC ordering
         if (line) {
-          this.processMessage(line);
+          await this.processMessage(line);
         }
       }
       // After the loop, buffer contains any incomplete message waiting for more data
@@ -280,11 +281,12 @@ export class StdioTransport extends BaseTransport {
       await this.handleMessage(message, "stdio-main");
       
     } catch (error) {
-      // Send error response if we have a message ID
+      // Send a JSONRPC parse-error response. We cannot re-parse the malformed
+      // messageText to extract an id (that's why we're in this catch block),
+      // so we use id: null as required by the JSON-RPC 2.0 spec for parse errors.
       try {
-        const parsedMessage = JSON.parse(messageText);
         const errorResponse = this.createErrorResponse(
-          parsedMessage?.id || null,
+          null,
           JSONRPC_ERRORS.PARSE_ERROR,
           error instanceof Error ? error.message : String(error)
         );

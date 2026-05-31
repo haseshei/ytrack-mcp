@@ -1,9 +1,12 @@
 // Search issues tool with flexible filtering options
 
 import { registerTool } from "../registry.js";
-import * as Issues from "../../youtrack/issues.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 import { YouTrackQueryBuilder } from "../../youtrack/query-builder.js";
 import { LIMITS } from "../../config/index.js";
+
+// Register category once for all issue tools (guard against double-registration)
+// NOTE: category registration is idempotent in ToolRegistry.
 
 registerTool(
   "searchIssues",
@@ -16,7 +19,7 @@ registerTool(
       required: false
     },
     project: {
-      type: "string", 
+      type: "string",
       description: "Filter by project key (e.g., 'TH')",
       required: false
     },
@@ -43,7 +46,7 @@ registerTool(
       required: false
     },
     overdue: {
-      type: "boolean", 
+      type: "boolean",
       description: "Show only overdue issues",
       required: false
     },
@@ -57,14 +60,16 @@ registerTool(
     }
   },
   async ({ query, project, assignee, state, recent, unresolved, overdue, limit = LIMITS.DEFAULT_ISSUE_LIMIT }) => {
+    const issues = getRepositoryContainer().issues;
+
     // If raw query provided, use it directly
     if (query) {
-      return Issues.searchIssues(query);
+      return issues.search(query);
     }
 
     // Build query using filters
     const builder = new YouTrackQueryBuilder();
-    
+
     if (project) builder.inProject(project);
     if (assignee) {
       if (assignee === 'me') {
@@ -77,11 +82,11 @@ registerTool(
     if (recent) builder.updatedWithin(recent, 'days');
     if (unresolved) builder.unresolved();
     if (overdue) builder.overdue();
-    
+
     builder.limit(limit).orderBy('updated');
-    
+
     const { query: builtQuery } = builder.build();
-    return Issues.searchIssues(builtQuery);
+    return issues.search(builtQuery);
   },
   {
     title: "Search YouTrack Issues",

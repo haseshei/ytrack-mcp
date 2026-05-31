@@ -1,12 +1,12 @@
 /**
  * Bulk create issues tool - creates multiple UNRELATED issues in one operation
- * 
+ *
  * This tool is specifically for creating flat lists of independent issues with NO parent-child relationships.
  * For issues with hierarchy (parent-child relationships), use createIssuesWithHierarchy instead.
  */
 
 import { registerTool } from "../registry.js";
-import { createIssue } from "../../youtrack/issues.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 import {
   validateProjectKey,
   validateIssueSummary,
@@ -27,12 +27,6 @@ interface IssueSpec {
   estimate?: number;
   assignee?: string;
   tags?: string[];
-}
-
-interface BulkCreateIssuesInput {
-  project: string;
-  issues: IssueSpec[];
-  defaultAssignee?: string;
 }
 
 interface CreatedIssue {
@@ -142,10 +136,8 @@ registerTool(
       hasDefaultAssignee: !!defaultAssignee
     });
 
-    // Validate project key
     validateProjectKey(project);
 
-    // Validate that issues array is not empty
     if (!Array.isArray(issues) || issues.length === 0) {
       throw new MCPError(
         "Issues array cannot be empty",
@@ -161,85 +153,43 @@ registerTool(
       );
     }
 
-    // Validate each issue specification
     issues.forEach((issue, index) => {
       try {
         validateIssueSummary(issue.summary);
-        
-        if (issue.description) {
-          validateIssueDescription(issue.description);
-        }
-        
-        if (issue.tags) {
-          validateIssueTags(issue.tags);
-        }
+        if (issue.description) validateIssueDescription(issue.description);
+        if (issue.tags) validateIssueTags(issue.tags);
       } catch (error) {
         if (error instanceof MCPError) {
           throw new MCPError(
             `Validation failed for issue at index ${index}: ${error.message}`,
             error.type,
-            {
-              code: error.code,
-              details: {
-                ...error.details,
-                index,
-                issueSummary: issue.summary
-              },
-              suggestions: error.suggestions,
-              toolName: error.toolName
-            }
+            { code: error.code, details: { ...error.details, index, issueSummary: issue.summary }, suggestions: error.suggestions, toolName: error.toolName }
           );
         }
         throw error;
       }
     });
 
-    // Create all issues concurrently using Promise.allSettled for partial failure handling
+    const issueRepo = getRepositoryContainer().issues;
+
     const results = await Promise.allSettled(
       issues.map(async (issue, index) => {
-        // Determine assignee (per-issue assignee overrides default)
         const assignee = issue.assignee || defaultAssignee;
-
-        // Build fields object for issue creation
         const fields: Record<string, any> = {};
 
-        if (issue.type) {
-          fields.Type = { name: issue.type, $type: "EnumBundleElement" };
-        }
+        if (issue.type) fields.Type = { name: issue.type, $type: "EnumBundleElement" };
+        if (issue.priority) fields.Priority = { name: issue.priority, $type: "EnumBundleElement" };
+        if (assignee) fields.Assignee = { login: assignee, $type: "User" };
+        if (issue.estimate !== undefined) fields.Estimation = { minutes: Math.round(issue.estimate * 60), $type: "PeriodIssueCustomField" };
+        if (issue.tags && issue.tags.length > 0) fields.Tags = issue.tags.map((tag: string) => ({ name: tag }));
 
-        if (issue.priority) {
-          fields.Priority = { name: issue.priority, $type: "EnumBundleElement" };
-        }
+        // description is merged into fields; the adapter extracts it to root level
+        const createdIssue = await issueRepo.create(project, issue.summary, { description: issue.description, ...fields });
 
-        if (assignee) {
-          fields.Assignee = { login: assignee, $type: "User" };
-        }
-
-        if (issue.estimate !== undefined) {
-          fields.Estimation = { minutes: Math.round(issue.estimate * 60), $type: "PeriodIssueCustomField" };
-        }
-
-        if (issue.tags && issue.tags.length > 0) {
-          fields.Tags = issue.tags.map((tag: string) => ({ name: tag }));
-        }
-
-        // Create the issue
-        const createdIssue = await createIssue(
-          project,
-          issue.summary,
-          issue.description,
-          fields
-        );
-
-        return {
-          index,
-          issue: createdIssue,
-          originalSummary: issue.summary
-        };
+        return { index, issue: createdIssue, originalSummary: issue.summary };
       })
     );
 
-    // Separate successful and failed issue creations
     const created: CreatedIssue[] = [];
     const failed: FailedIssue[] = [];
 
@@ -252,37 +202,15 @@ registerTool(
           summary: issue.summary,
           url: `${process.env.YT_BASE}/issue/${issue.idReadable}`
         });
-        
-        logger.debug('Issue created successfully', {
-          index,
-          issueId: issue.idReadable,
-          summary: issue.summary
-        });
+        logger.debug('Issue created successfully', { index, issueId: issue.idReadable, summary: issue.summary });
       } else {
-        const errorMessage = result.reason instanceof Error 
-          ? result.reason.message 
-          : String(result.reason);
-        
-        failed.push({
-          summary: issues[index].summary,
-          error: errorMessage,
-          index
-        });
-        
-        logger.warn('Issue creation failed', {
-          index,
-          summary: issues[index].summary,
-          error: errorMessage
-        });
+        const errorMessage = result.reason instanceof Error ? result.reason.message : String(result.reason);
+        failed.push({ summary: issues[index].summary, error: errorMessage, index });
+        logger.warn('Issue creation failed', { index, summary: issues[index].summary, error: errorMessage });
       }
     });
 
-    logger.info('Bulk issue creation completed', {
-      project,
-      total: issues.length,
-      successful: created.length,
-      failed: failed.length
-    });
+    logger.info('Bulk issue creation completed', { project, total: issues.length, successful: created.length, failed: failed.length });
 
     return {
       created,

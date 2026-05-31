@@ -136,12 +136,12 @@ describe('issue-links module', () => {
 
       expect(mockClient.request).toHaveBeenCalledTimes(4);
       
-      // Verify links API call
+      // Verify links API call — body is an array of link objects (Bug 5 fix)
       const linksCall = mockClient.request.mock.calls[3];
       expect(linksCall[0]).toBe('/api/issues/2-123/links');
       expect(linksCall[1].method).toBe('POST');
-      expect(linksCall[1].body.linkType).toEqual({ name: 'Subtask' });
-      expect(linksCall[1].body.issues).toEqual([{ id: '2-456' }]);
+      expect(linksCall[1].body[0].linkType).toEqual({ name: 'Subtask' });
+      expect(linksCall[1].body[0].issues).toEqual([{ id: '2-456' }]);
     });
 
     it('should use correct issue IDs in links API for outward direction', async () => {
@@ -153,9 +153,10 @@ describe('issue-links module', () => {
 
       await createLink('TH-123', 'TH-456', 'Subtask', 'outward');
 
+      // body is an array — access first element
       const linksCall = mockClient.request.mock.calls[3];
       expect(linksCall[0]).toBe('/api/issues/2-123/links');
-      expect(linksCall[1].body.issues).toEqual([{ id: '2-456' }]);
+      expect(linksCall[1].body[0].issues).toEqual([{ id: '2-456' }]);
     });
 
     it('should use correct issue IDs in links API for inward direction', async () => {
@@ -167,9 +168,11 @@ describe('issue-links module', () => {
 
       await createLink('TH-123', 'TH-456', 'Subtask', 'inward');
 
+      // inward: base = toIssueId ('2-456'), linked = fromIssueId ('2-123')
+      // body is an array
       const linksCall = mockClient.request.mock.calls[3];
       expect(linksCall[0]).toBe('/api/issues/2-456/links');
-      expect(linksCall[1].body.issues).toEqual([{ id: '2-123' }]);
+      expect(linksCall[1].body[0].issues).toEqual([{ id: '2-123' }]);
     });
 
     it('should throw MCPError when from issue does not exist', async () => {

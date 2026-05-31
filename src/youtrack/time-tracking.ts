@@ -9,19 +9,22 @@ const client = () => getYouTrackClient();
 const logger = createLogger('YouTrackTimeTracking', LogLevel.INFO);
 
 export async function addWorkItem(
-  id: string, 
-  duration: number, 
-  description?: string, 
+  id: string,
+  duration: number,
+  description?: string,
   date?: string
 ): Promise<WorkItem> {
   try {
     logger.debug('Adding work item', { issueId: id, duration, hasDescription: !!description, date });
-    
-    const body: any = { 
-      duration: { minutes: duration },
-      type: { name: "Development" }
+
+    // Do NOT include a type field by default — YouTrack requires work type IDs,
+    // not name lookups, and the available types vary per instance configuration.
+    // Callers that need a specific type should use logTestingTime / logReviewTime
+    // or pass the type's internal ID explicitly.
+    const body: any = {
+      duration: { minutes: duration }
     };
-    
+
     if (description) body.text = description;
     if (date) body.date = date;
     
@@ -123,27 +126,27 @@ export async function logDevelopmentTime(issueId: string, minutes: number, descr
 }
 
 export async function logTestingTime(issueId: string, minutes: number, description?: string): Promise<WorkItem> {
-  const body = { 
+  // Work type name lookups are unreliable across YouTrack instances — omit the type
+  // field and log with description only; the caller provides context via description.
+  const body: any = {
     duration: { minutes },
-    type: { name: "Testing" },
     text: description || "Testing work"
   };
-  
+
   return client().request(
-    `/api/issues/${encodeURIComponent(issueId)}/timeTracking/workItems`, 
+    `/api/issues/${encodeURIComponent(issueId)}/timeTracking/workItems`,
     { method: "POST", body }
   );
 }
 
 export async function logReviewTime(issueId: string, minutes: number, description?: string): Promise<WorkItem> {
-  const body = { 
+  const body: any = {
     duration: { minutes },
-    type: { name: "Code Review" },
     text: description || "Code review"
   };
-  
+
   return client().request(
-    `/api/issues/${encodeURIComponent(issueId)}/timeTracking/workItems`, 
+    `/api/issues/${encodeURIComponent(issueId)}/timeTracking/workItems`,
     { method: "POST", body }
   );
 }

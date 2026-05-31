@@ -10,6 +10,7 @@ import { getYouTrackClient } from './client.js';
 import { Project } from './types.js';
 import { MCPError, ErrorType } from '../error-handling.js';
 import { createLogger, LogLevel } from '../logging/logger.js';
+import { invalidateTagCache } from './articles.js';
 
 const logger = createLogger('MetadataCacheIntegration', LogLevel.INFO);
 
@@ -54,7 +55,7 @@ export async function findProjectByKeyCached(shortName: string): Promise<string>
       
       const client = getYouTrackClient();
       const data = await client.request(`/api/admin/projects?fields=id,shortName&query=${encodeURIComponent(shortName)}`);
-      const match = (data || []).find((p: any) => p.shortName === shortName) || data?.[0];
+      const match = (data || []).find((p: any) => p.shortName === shortName);
 
       if (!match) {
         throw new MCPError(
@@ -252,12 +253,17 @@ export async function getProjectStatesCached(projectKey: string): Promise<any[]>
  */
 export function invalidateProjectCache(projectKey: string): void {
   const cache = getMetadataCache();
-  
+
   // Invalidate all cache entries related to this project
   cache.invalidate(`project:${projectKey}`);
   cache.invalidate(`project:details:${projectKey}`);
   cache.invalidate(`project:states:${projectKey}`);
-  
+
+  // Invalidate the tag cache in articles.ts — it maintains a separate Map
+  // keyed by projectId, so we need to resolve the key first.
+  // Since we only have the key here (not the ID), invalidate by key pattern too.
+  invalidateTagCache(projectKey);
+
   logger.info('Project cache invalidated', { projectKey });
 }
 

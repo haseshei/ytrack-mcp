@@ -30,6 +30,16 @@ const tagCache = new Map<string, TagCacheEntry>();
 const TAG_CACHE_TTL = 5 * 60 * 1000;
 
 /**
+ * Invalidate cached tags for a specific project.
+ * Called by invalidateProjectCache() in metadata-cache-integration.ts
+ * to keep the tag cache coordinated with the metadata cache.
+ */
+export function invalidateTagCache(projectId: string): void {
+  tagCache.delete(projectId);
+  logger.debug('Tag cache invalidated', { projectId });
+}
+
+/**
  * List all tags for a project
  * Uses caching to reduce API calls
  * 
@@ -41,24 +51,22 @@ export async function listProjectTags(projectKey: string): Promise<YouTrackTag[]
   try {
     logger.debug('Listing project tags', { projectKey });
     
-    // Resolve project ID from key using cache
-    const projectId = await findProjectByKeyCached(projectKey);
-    
+    // Tags in YouTrack are global (not per-project). Use a single shared cache key.
+    const GLOBAL_TAG_CACHE_KEY = '__global__';
+
     // Check tag cache
-    const cached = tagCache.get(projectId);
+    const cached = tagCache.get(GLOBAL_TAG_CACHE_KEY);
     if (cached && (Date.now() - cached.timestamp) < TAG_CACHE_TTL) {
       logger.debug('Using cached tags', { projectKey, count: cached.tags.length });
       return cached.tags;
     }
-    
-    // Fetch tags from API
-    const tags = await client().request(
-      `/api/admin/projects/${encodeURIComponent(projectId)}/tags?fields=id,name`
-    );
-    
+
+    // Fetch tags from global API
+    const tags = await client().request(`/api/tags?fields=id,name`);
+
     // Update cache
-    tagCache.set(projectId, {
-      projectId,
+    tagCache.set(GLOBAL_TAG_CACHE_KEY, {
+      projectId: GLOBAL_TAG_CACHE_KEY,
       tags,
       timestamp: Date.now()
     });
@@ -377,10 +385,13 @@ export async function createArticle(input: ArticleCreateInput): Promise<YouTrack
     // Resolve project ID from key using cache
     const projectId = await findProjectByKeyCached(input.projectKey);
     
-    // Validate parent exists if provided
+    // Validate parent exists if provided, and capture internal ID
+    let resolvedParentId: string | undefined;
     if (input.parentArticleId) {
       try {
-        await getArticle(input.parentArticleId);
+        const parentArticle = await getArticle(input.parentArticleId);
+        // Use the internal numeric id (e.g. "177-1"), not the readable id
+        resolvedParentId = parentArticle.id;
       } catch (error) {
         throw new MCPError(
           `Parent article not found: ${input.parentArticleId}`,
@@ -393,25 +404,25 @@ export async function createArticle(input: ArticleCreateInput): Promise<YouTrack
         );
       }
     }
-    
+
     // Resolve tag names to IDs if provided
     const resolvedTags = input.tags && input.tags.length > 0
       ? await resolveTagNames(input.projectKey, input.tags)
       : undefined;
-    
+
     // Build request body
     const body: any = {
       project: { id: projectId },
       summary: input.summary
     };
-    
+
     if (input.content) body.content = input.content;
     if (input.visibility) body.visibility = input.visibility;
     if (resolvedTags && resolvedTags.length > 0) {
       body.tags = resolvedTags;
     }
-    if (input.parentArticleId) {
-      body.parentArticle = { id: input.parentArticleId };
+    if (resolvedParentId) {
+      body.parentArticle = { id: resolvedParentId };
     }
     
     // Request with content field to get accurate metadata
@@ -487,31 +498,42 @@ export async function updateArticle(
     }
     
     // Resolve tag names to IDs if provided
+    // Also fetch the current article (needed for project key + parent ID resolution)
     let resolvedTags: Array<{ id: string }> | undefined;
-    if (updates.tags !== undefined) {
-      // Need to get project key for tag resolution
-      const currentArticle = await getArticle(articleId);
+    let resolvedParentId: string | null | undefined; // undefined = no change, null = remove
+
+    // Fetch current article when tags or parent are being updated
+    const needsCurrentArticle = updates.tags !== undefined || updates.parentArticleId !== undefined;
+    const currentArticle = needsCurrentArticle ? await getArticle(articleId) : undefined;
+
+    if (updates.tags !== undefined && currentArticle) {
       const projectKey = currentArticle.project.shortName;
-      
       resolvedTags = updates.tags.length > 0
         ? await resolveTagNames(projectKey, updates.tags)
         : [];
     }
-    
+
+    if (updates.parentArticleId !== undefined) {
+      if (updates.parentArticleId === null) {
+        resolvedParentId = null; // explicit removal
+      } else {
+        // Resolve readable ID → internal numeric ID
+        const parentArticle = await getArticle(updates.parentArticleId);
+        resolvedParentId = parentArticle.id;
+      }
+    }
+
     // Build request body with only provided fields
     const body: any = {};
-    
+
     if (updates.summary !== undefined) body.summary = updates.summary;
     if (updates.content !== undefined) body.content = updates.content;
     if (updates.visibility !== undefined) body.visibility = updates.visibility;
     if (resolvedTags !== undefined) {
       body.tags = resolvedTags;
     }
-    if (updates.parentArticleId !== undefined) {
-      // Support null to remove parent (make top-level)
-      body.parentArticle = updates.parentArticleId === null 
-        ? null 
-        : { id: updates.parentArticleId };
+    if (resolvedParentId !== undefined) {
+      body.parentArticle = resolvedParentId === null ? null : { id: resolvedParentId };
     }
     
     // Request with content field to get accurate metadata
@@ -1048,8 +1070,12 @@ export async function setParentArticle(
       );
     }
     
+    // Resolve readable ID → internal numeric ID (required by the parentArticle endpoint)
+    const parentArticle = await getArticle(parentArticleId);
+    const resolvedParentId = parentArticle.id;
+
     // Set parent via POST request
-    const body = { id: parentArticleId };
+    const body = { id: resolvedParentId };
     const fields = client().getStandardFields('article', false);
     const article = await client().request(
       `/api/articles/${encodeURIComponent(childArticleId)}/parentArticle?fields=${fields}`,

@@ -1,6 +1,7 @@
 // Change issue state and assignment tool
 
 import { registerTool } from "../registry.js";
+// TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
 import * as Workflow from "../../youtrack/workflow.js";
 
 registerTool(

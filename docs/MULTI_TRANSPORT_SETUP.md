@@ -539,6 +539,22 @@ pm2 logs youtrack-mcp
 pm2 start dist/mcp-multi-transport-server.js --name youtrack-mcp --watch
 ```
 
+## Known Limitations
+
+### HTTP Transport: No Server-Initiated Notifications
+
+The HTTP transport does not support server-push notifications (`tools/list_changed`, etc.).
+
+When a tool causes the server to emit a notification (e.g., the tool registry refreshes), the notification is sent via stdio to Claude Code clients but is silently dropped for HTTP clients. HTTP is a stateless request/response protocol — there is no persistent connection for the server to push on.
+
+**Impact:** HTTP clients (e.g., ChatGPT) will not receive real-time tool list updates. They can still call all tools normally; they just won't be notified automatically when the tool list changes.
+
+**Workaround:** HTTP clients should re-fetch `tools/list` periodically if they need to stay current with server-side changes.
+
+**Future:** SSE (Server-Sent Events) or WebSocket support would allow server-push to HTTP clients. This is tracked as future work.
+
+---
+
 ## Conclusion
 
 The multi-transport architecture provides flexible integration options while maintaining consistent functionality across all transport protocols. Proper configuration and monitoring ensure reliable operation for both Kiro IDE and ChatGPT integrations.

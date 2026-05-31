@@ -12,12 +12,23 @@ import {
   TransportError
 } from "./transport/index.js";
 import { assertEnv } from "./util.js";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { TIMEOUTS, BUFFER_SIZES, NETWORK, RATE_LIMIT, TIME } from "./config/index.js";
 import { createLogger, LogLevel } from "./logging/logger.js";
 import { getToolsObject, getMcpSchemas } from "./tools/index.js";
-import { warmupCache } from "./youtrack/metadata-cache-integration.js";
+import { warmupCache, getMetadataCache } from "./youtrack/metadata-cache-integration.js";
 import { validateAndLogBulkUpdateConfig } from "./performance/config-validator.js";
 import { BULK_UPDATE_CONFIG } from "./config/index.js";
+import { ConnectionPool } from "./performance/connection-pool.js";
+import { getYouTrackClient } from "./youtrack/client.js";
+import { setRepositoryContainer } from "./ports/container.js";
+import { YouTrackIssueRepository } from "./adapters/youtrack/youtrack-issue-repository.js";
+import { YouTrackProjectRepository } from "./adapters/youtrack/youtrack-project-repository.js";
+import { YouTrackArticleRepository } from "./adapters/youtrack/youtrack-article-repository.js";
+import { YouTrackWorkItemRepository } from "./adapters/youtrack/youtrack-work-item-repository.js";
+import { CachedIssueRepository } from "./adapters/cache/cached-issue-repository.js";
+import { CachedProjectRepository } from "./adapters/cache/cached-project-repository.js";
 
 // Ensure environment variables are set
 assertEnv("YT_BASE");
@@ -87,7 +98,30 @@ class MultiTransportMCPServer {
     try {
       // Validate and log bulk update configuration
       validateAndLogBulkUpdateConfig(BULK_UPDATE_CONFIG);
-      
+
+      // Initialise connection pool and wire it into the YouTrack client
+      const connectionPool = new ConnectionPool();
+      getYouTrackClient(undefined, connectionPool);
+      this.logger.info("Connection pool initialised");
+
+      // Build and register the repository container.
+      // Tools access repositories via getRepositoryContainer() instead of
+      // depending on the HTTP client directly (hexagonal outbound ports).
+      const metadataCache = getMetadataCache();
+      setRepositoryContainer({
+        issues: new CachedIssueRepository(
+          new YouTrackIssueRepository(),
+          metadataCache
+        ),
+        projects: new CachedProjectRepository(
+          new YouTrackProjectRepository(),
+          metadataCache
+        ),
+        articles: new YouTrackArticleRepository(),
+        workItems: new YouTrackWorkItemRepository(),
+      });
+      this.logger.info("Repository container initialised");
+
       // Configure and register transports based on environment
       await this.configureTransports();
       
@@ -126,7 +160,10 @@ class MultiTransportMCPServer {
       for (const handler of this.shutdownHandlers) {
         await handler();
       }
-      
+
+      // Destroy metadata cache — cancels the cleanup interval timer
+      getMetadataCache().destroy();
+
       // Stop all transports
       await this.transportManager.gracefulShutdown(TIMEOUTS.SHUTDOWN);
       
@@ -395,8 +432,19 @@ async function main() {
   }
 }
 
-// Start the server
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Start the server.
+// Resolve symlinks before comparing so `youtrack-mcp` (npm-linked binary)
+// and `node dist/mcp-multi-transport-server.js` both trigger main().
+const isEntrypoint = (() => {
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    // Fallback: if we can't resolve the path just compare raw
+    return import.meta.url === `file://${process.argv[1]}`;
+  }
+})();
+
+if (isEntrypoint) {
   main().catch((error) => {
     // Use console.error here as logger may not be initialized yet
     console.error("Server startup failed:", error);

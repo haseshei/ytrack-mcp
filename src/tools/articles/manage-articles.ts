@@ -1,7 +1,7 @@
 // Manage articles tool with action-based interface
 
 import { registerTool } from "../registry.js";
-import * as Articles from "../../youtrack/articles.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 import { LIMITS, VALIDATION } from "../../config/index.js";
 
 registerTool(
@@ -31,7 +31,6 @@ registerTool(
       enum: ["listTags", "list", "get", "create", "update", "appendContent", "prependContent", "replaceInContent", "getChildren", "getParent", "delete"],
       required: true
     },
-    // For 'list' action
     skip: {
       type: "integer",
       description: "Number of articles to skip (pagination)",
@@ -47,13 +46,11 @@ registerTool(
       maximum: LIMITS.MAX_ARTICLE_LIMIT,
       required: false
     },
-    // For 'get', 'update', 'appendContent', 'prependContent', 'replaceInContent', and 'delete' actions
     articleId: {
       type: "string",
       description: "Article ID (e.g., 'NP-A-1' or '226-0') - required for 'get', 'update', 'appendContent', 'prependContent', 'replaceInContent', and 'delete' actions",
       required: false
     },
-    // For 'get' action - content pagination (optional)
     contentStart: {
       type: "integer",
       description: "Starting character position for reading article content (optional, use with 'get' action). When article content is large (>5000 characters), use this to read content in chunks. Example: contentStart=0 reads from beginning, contentStart=5000 reads from position 5000. Omit to read full content.",
@@ -67,7 +64,6 @@ registerTool(
       maximum: 10000,
       required: false
     },
-    // For 'create' action
     projectKey: {
       type: "string",
       description: "Project key (e.g., 'TH') - required for 'create' action",
@@ -94,7 +90,6 @@ registerTool(
       items: { type: "string" },
       required: false
     },
-    // For 'replaceInContent' action
     searchText: {
       type: "string",
       description: "Text to search for in article content (required for 'replaceInContent' action). Exact text match.",
@@ -105,13 +100,11 @@ registerTool(
       description: "Replacement text (required for 'replaceInContent' action). Replaces all occurrences of searchText.",
       required: false
     },
-    // For hierarchy support - 'create' and 'update' actions
     parentArticleId: {
       type: "string",
       description: "Parent article ID (e.g., 'NP-A-1') to create hierarchical article structures. For 'create': creates article as child of parent. For 'update': moves article to new parent (use null to make top-level). Optional - omit to create/keep as top-level article.",
       required: false
     },
-    // For whitespace control in append/prepend operations
     addWhitespace: {
       type: "boolean",
       description: "Whether to automatically add whitespace between content sections for proper markdown formatting (default: true). When true, appendContent and prependContent will add two newlines between sections if neither has trailing/leading newlines. Set to false for manual whitespace control.",
@@ -120,175 +113,129 @@ registerTool(
     }
   },
   async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith, parentArticleId, addWhitespace }) => {
+    const articles = getRepositoryContainer().articles;
+
     switch (action) {
       case "listTags":
-        // Discover available tags for a project
-        if (!projectKey) {
-          throw new Error("projectKey is required for 'listTags' action");
-        }
-        return Articles.listProjectTags(projectKey);
+        if (!projectKey) throw new Error("projectKey is required for 'listTags' action");
+        return articles.listProjectTags(projectKey);
 
-      case "list":
-        // Browse articles without content - fast discovery
-        const articles = await Articles.listArticles(skip, top);
+      case "list": {
+        const articleList = await articles.list({ skip, top });
         return {
-          articles,
-          count: articles.length,
+          articles: articleList,
+          count: articleList.length,
           note: "Article content is excluded from list results for performance. Use 'get' action with articleId to retrieve full article content.",
-          pagination: {
-            skip,
-            top,
-            returned: articles.length
-          }
+          pagination: { skip, top, returned: articleList.length }
         };
+      }
 
-      case "get":
-        // Read full article content with optional pagination
-        if (!articleId) {
-          throw new Error("articleId is required for 'get' action");
-        }
-        
-        const paginationOptions = (contentStart !== undefined || contentLength !== undefined)
-          ? { contentStart, contentLength }
-          : undefined;
-        
-        return Articles.getArticle(articleId, paginationOptions);
+      case "get": {
+        if (!articleId) throw new Error("articleId is required for 'get' action");
 
-      case "create":
-        // Add new article to project
-        if (!projectKey || !summary) {
-          throw new Error("projectKey and summary are required for 'create' action");
+        const article = await articles.get(articleId);
+
+        // Apply content pagination client-side (network payload is the same regardless)
+        if (contentStart !== undefined || contentLength !== undefined) {
+          const start = contentStart || 0;
+          const fullContent = article.content || '';
+          const length = contentLength || fullContent.length;
+          return {
+            ...article,
+            content: fullContent.substring(start, start + length),
+            contentPagination: {
+              totalLength: fullContent.length,
+              start,
+              end: Math.min(start + length, fullContent.length),
+              hasMore: (start + length) < fullContent.length
+            }
+          };
         }
-        const createdArticle = await Articles.createArticle({
-          projectKey,
-          summary,
-          content,
-          tags,
-          parentArticleId
-        });
+
+        return article;
+      }
+
+      case "create": {
+        if (!projectKey || !summary) throw new Error("projectKey and summary are required for 'create' action");
+        const createdArticle = await articles.create({ projectKey, summary, content, tags, parentArticleId });
         return {
           article: createdArticle,
           success: true,
           message: `Article created successfully: ${createdArticle.idReadable}`,
-          metadata: {
-            hasContent: createdArticle.hasContent,
-            contentLength: createdArticle.contentLength
-          },
+          metadata: { hasContent: createdArticle.hasContent, contentLength: createdArticle.contentLength },
           note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
         };
+      }
 
-      case "update":
-        // Replace entire article content - use only for small articles or complete rewrites
-        if (!articleId) {
-          throw new Error("articleId is required for 'update' action");
-        }
-        
+      case "update": {
+        if (!articleId) throw new Error("articleId is required for 'update' action");
         const updates: any = {};
         if (summary !== undefined) updates.summary = summary;
         if (content !== undefined) updates.content = content;
         if (tags !== undefined) updates.tags = tags;
         if (parentArticleId !== undefined) updates.parentArticleId = parentArticleId;
-        
-        if (Object.keys(updates).length === 0) {
-          throw new Error("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action");
-        }
-        
-        const updatedArticle = await Articles.updateArticle(articleId, updates);
+        if (Object.keys(updates).length === 0) throw new Error("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action");
+        const updatedArticle = await articles.update(articleId, updates);
         return {
           article: updatedArticle,
           success: true,
           message: `Article updated successfully: ${updatedArticle.idReadable}`,
-          metadata: {
-            hasContent: updatedArticle.hasContent,
-            contentLength: updatedArticle.contentLength
-          },
+          metadata: { hasContent: updatedArticle.hasContent, contentLength: updatedArticle.contentLength },
           note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
         };
+      }
 
-      case "appendContent":
-        // Add content to end of article - efficient for large articles
-        if (!articleId) {
-          throw new Error("articleId is required for 'appendContent' action");
-        }
-        if (!content) {
-          throw new Error("content is required for 'appendContent' action - provide the text to append");
-        }
-        const appendedArticle = await Articles.appendContent(articleId, content, addWhitespace ?? true);
+      case "appendContent": {
+        if (!articleId) throw new Error("articleId is required for 'appendContent' action");
+        if (!content) throw new Error("content is required for 'appendContent' action - provide the text to append");
+        const appendedArticle = await articles.appendContent(articleId, content, addWhitespace ?? true);
         return {
           article: appendedArticle,
           success: true,
           message: `Content appended successfully to article: ${appendedArticle.idReadable}`,
-          metadata: {
-            hasContent: appendedArticle.hasContent,
-            contentLength: appendedArticle.contentLength
-          },
+          metadata: { hasContent: appendedArticle.hasContent, contentLength: appendedArticle.contentLength },
           note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
         };
+      }
 
-      case "prependContent":
-        // Add content to beginning of article - efficient for large articles
-        if (!articleId) {
-          throw new Error("articleId is required for 'prependContent' action");
-        }
-        if (!content) {
-          throw new Error("content is required for 'prependContent' action - provide the text to prepend");
-        }
-        const prependedArticle = await Articles.prependContent(articleId, content, addWhitespace ?? true);
+      case "prependContent": {
+        if (!articleId) throw new Error("articleId is required for 'prependContent' action");
+        if (!content) throw new Error("content is required for 'prependContent' action - provide the text to prepend");
+        const prependedArticle = await articles.prependContent(articleId, content, addWhitespace ?? true);
         return {
           article: prependedArticle,
           success: true,
           message: `Content prepended successfully to article: ${prependedArticle.idReadable}`,
-          metadata: {
-            hasContent: prependedArticle.hasContent,
-            contentLength: prependedArticle.contentLength
-          },
+          metadata: { hasContent: prependedArticle.hasContent, contentLength: prependedArticle.contentLength },
           note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
         };
+      }
 
-      case "replaceInContent":
-        // Find and replace text in article - efficient for large articles
-        if (!articleId) {
-          throw new Error("articleId is required for 'replaceInContent' action");
-        }
-        if (!searchText || !replaceWith) {
-          throw new Error("searchText and replaceWith are required for 'replaceInContent' action");
-        }
-        const replacedArticle = await Articles.replaceInContent(articleId, searchText, replaceWith);
+      case "replaceInContent": {
+        if (!articleId) throw new Error("articleId is required for 'replaceInContent' action");
+        if (!searchText || !replaceWith) throw new Error("searchText and replaceWith are required for 'replaceInContent' action");
+        const replacedArticle = await articles.replaceInContent(articleId, searchText, replaceWith);
         return {
           article: replacedArticle,
           success: true,
           message: `Content replaced successfully in article: ${replacedArticle.idReadable}`,
-          metadata: {
-            hasContent: replacedArticle.hasContent,
-            contentLength: replacedArticle.contentLength
-          },
+          metadata: { hasContent: replacedArticle.hasContent, contentLength: replacedArticle.contentLength },
           note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
         };
+      }
 
       case "getChildren":
-        // Get child articles of a parent article
-        if (!articleId) {
-          throw new Error("articleId is required for 'getChildren' action");
-        }
-        return Articles.getChildArticles(articleId, skip, top);
+        if (!articleId) throw new Error("articleId is required for 'getChildren' action");
+        return articles.getChildren(articleId);
 
       case "getParent":
-        // Get parent article of a child article
-        if (!articleId) {
-          throw new Error("articleId is required for 'getParent' action");
-        }
-        return Articles.getParentArticle(articleId);
+        if (!articleId) throw new Error("articleId is required for 'getParent' action");
+        return articles.getParent(articleId);
 
       case "delete":
-        // Remove article permanently
-        if (!articleId) {
-          throw new Error("articleId is required for 'delete' action");
-        }
-        await Articles.deleteArticle(articleId);
-        return { 
-          success: true, 
-          message: `Article ${articleId} deleted successfully. This operation cannot be undone.` 
-        };
+        if (!articleId) throw new Error("articleId is required for 'delete' action");
+        await articles.delete(articleId);
+        return { success: true, message: `Article ${articleId} deleted successfully. This operation cannot be undone.` };
 
       default:
         throw new Error(`Invalid action: ${action}. Must be one of: listTags, list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete`);

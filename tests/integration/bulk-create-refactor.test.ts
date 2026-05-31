@@ -6,11 +6,102 @@
  * - linkIssues: Links existing issues together
  */
 
-import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
 import { MCPProtocolHandler } from '../../src/transport/mcp-protocol.js';
 import { getToolsObject, getMcpSchemas } from '../../src/tools/index.js';
-import { mockYouTrackAPI, setupMockEnvironment, cleanupMockEnvironment } from '../helpers/mock-youtrack.js';
+import { mockYouTrackAPI, setupMockEnvironment, cleanupMockEnvironment, mockIssues } from '../helpers/mock-youtrack.js';
 import { createLogger, LogLevel } from '../../src/logging/logger.js';
+import { setRepositoryContainer } from '../../src/ports/container.js';
+import { YouTrackIssueRepository } from '../../src/adapters/youtrack/youtrack-issue-repository.js';
+
+// vi.mock must be at module level so Vitest can hoist it. The mockYouTrackAPI()
+// helper also calls vi.mock but that call is inside a function and won't be hoisted.
+vi.mock('undici', () => ({
+  Agent: class MockAgent {
+    constructor(_opts?: any) {}
+    close() { return Promise.resolve(); }
+  },
+  request: vi.fn(async (url: string, options: any) => {
+    const path = url.replace(/^https?:\/\/[^/]+/, '');
+    const method = options?.method || 'GET';
+
+    let statusCode = 200;
+    let responseBody: any = {};
+
+    if (path.startsWith('/api/admin/projects')) {
+      if (path.includes('?')) {
+        responseBody = [{ id: 'test-project-id', shortName: 'TEST', name: 'Test Project' }];
+      } else {
+        const projectKey = path.split('/').pop()?.split('?')[0];
+        if (projectKey === 'TEST' || path.includes('TEST')) {
+          responseBody = { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' };
+        } else {
+          statusCode = 404;
+          responseBody = { error: 'Project not found' };
+        }
+      }
+    } else if (path.startsWith('/api/issues')) {
+      if (method === 'POST') {
+        const issueIdMatch = path.match(/\/api\/issues\/([^/?]+)/);
+        const issueId = issueIdMatch?.[1];
+        if (issueId) {
+          // Update existing issue
+          const knownPrefixes = ['TEST-'];
+          const isKnown = knownPrefixes.some(p => issueId.startsWith(p));
+          if (!isKnown) {
+            statusCode = 404;
+            responseBody = { error: 'Issue not found' };
+          } else {
+            responseBody = { id: issueId, idReadable: issueId, summary: 'Updated Issue', project: { shortName: 'TEST' }, customFields: [] };
+          }
+        } else {
+          // Create new issue
+          const body = options?.body ? JSON.parse(options.body) : {};
+          if (!body.summary || body.summary.trim() === '') {
+            statusCode = 400;
+            responseBody = { error: 'Validation failed', error_description: 'summary is required' };
+          } else if (body.summary && body.summary.length > 255) {
+            statusCode = 400;
+            responseBody = { error: 'Validation failed', error_description: 'summary too long' };
+          } else {
+            responseBody = { id: 'new-issue-id', idReadable: 'TEST-999', summary: body.summary, project: { shortName: 'TEST' }, customFields: [] };
+          }
+        }
+      } else {
+        // GET issues
+        const issueIdMatch = path.match(/\/api\/issues\/([^/?]+)/);
+        const issueId = issueIdMatch?.[1];
+        if (issueId) {
+          const issue = mockIssues.find(i => i.idReadable === issueId);
+          if (!issue) {
+            statusCode = 404;
+            responseBody = { error: 'Issue not found' };
+          } else {
+            responseBody = issue;
+          }
+        } else {
+          responseBody = mockIssues;
+        }
+      }
+    } else if (path.includes('/timeTracking/workItems') || path.includes('/links')) {
+      if (method === 'GET') {
+        responseBody = [];
+      } else {
+        responseBody = { id: 'new-link-id' };
+      }
+    } else if (path.startsWith('/api/admin/users/me')) {
+      responseBody = { id: 'test-user-id', login: 'testuser', fullName: 'Test User' };
+    } else {
+      statusCode = 404;
+      responseBody = { error: 'Not found' };
+    }
+
+    return {
+      statusCode,
+      body: { text: async () => JSON.stringify(responseBody) }
+    };
+  })
+}));
 
 describe('Bulk Create Refactor Integration Tests', () => {
   let protocolHandler: MCPProtocolHandler;
@@ -18,10 +109,12 @@ describe('Bulk Create Refactor Integration Tests', () => {
   beforeAll(() => {
     setupMockEnvironment();
     mockYouTrackAPI();
+    setRepositoryContainer({ issues: new YouTrackIssueRepository() } as any);
   });
 
   afterAll(() => {
     cleanupMockEnvironment();
+    setRepositoryContainer(null as any);
   });
 
   beforeEach(() => {

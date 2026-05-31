@@ -1,7 +1,8 @@
 // Manage projects tool with Agile template support
 
 import { registerTool } from "../registry.js";
-import * as Projects from "../../youtrack/projects.js";
+import { getRepositoryContainer } from "../../ports/container.js";
+import { ProjectCreationOptions } from "../../youtrack/projects.js";
 import { VALIDATION } from "../../config/index.js";
 
 registerTool(
@@ -15,7 +16,6 @@ registerTool(
       enum: ["list", "get", "create", "assessCapabilities"],
       required: true
     },
-    // For 'get' and 'assessCapabilities' actions
     projectKey: {
       type: "string",
       description: "Project key (e.g., 'TH') - required for 'get' and 'assessCapabilities' actions",
@@ -48,7 +48,6 @@ registerTool(
       description: "Include Agile configuration details (get action only)",
       required: false
     },
-    // For 'create' action
     name: {
       type: "string",
       description: "Human-readable project name - required for 'create' action",
@@ -99,61 +98,37 @@ registerTool(
     }
   },
   async ({ action, projectKey, includeStates, includeMembers, includeVersions, includeStats, includeAgileConfig, name, key, description, template, workflow, visibility, lead, createAgileBoard = true }) => {
+    const projects = getRepositoryContainer().projects;
+
     switch (action) {
       case "list":
-        return Projects.listProjects();
+        return projects.list();
 
-      case "get":
-        if (!projectKey) {
-          throw new Error("projectKey is required for 'get' action");
-        }
-        
-        const project = await Projects.getProject(projectKey);
+      case "get": {
+        if (!projectKey) throw new Error("projectKey is required for 'get' action");
+
+        const project = await projects.get(projectKey);
         const result: any = { ...project };
 
-        // Add optional metadata
-        if (includeStates) {
-          result.states = await Projects.getProjectStates(projectKey);
-        }
-        if (includeMembers) {
-          result.members = await Projects.getProjectMembers(projectKey);
-        }
-        if (includeVersions) {
-          result.versions = await Projects.getProjectVersions(projectKey);
-        }
-        if (includeStats) {
-          result.stats = await Projects.getProjectStats(projectKey);
-        }
-        if (includeAgileConfig) {
-          result.agileCapabilities = await Projects.assessProjectCapabilities(projectKey);
-        }
+        if (includeStates)      result.states            = await projects.getStates(projectKey);
+        if (includeMembers)     result.members           = await projects.getMembers(projectKey);
+        if (includeVersions)    result.versions          = await projects.getVersions(projectKey);
+        if (includeStats)       result.stats             = await projects.getStats(projectKey);
+        if (includeAgileConfig) result.agileCapabilities = await projects.assessCapabilities(projectKey);
 
         return result;
+      }
 
       case "assessCapabilities":
-        if (!projectKey) {
-          throw new Error("projectKey is required for 'assessCapabilities' action");
-        }
-        
-        return Projects.assessProjectCapabilities(projectKey);
+        if (!projectKey) throw new Error("projectKey is required for 'assessCapabilities' action");
+        return projects.assessCapabilities(projectKey);
 
-      case "create":
-        if (!name || !key || !lead) {
-          throw new Error("name, key, and lead are required for 'create' action");
-        }
+      case "create": {
+        if (!name || !key || !lead) throw new Error("name, key, and lead are required for 'create' action");
 
-        const createOptions: Projects.ProjectCreationOptions = {
-          name,
-          key,
-          description,
-          template,
-          workflow,
-          visibility,
-          lead,
-          createAgileBoard
-        };
-
-        return Projects.createProject(createOptions);
+        const createOptions: ProjectCreationOptions = { name, key, description, template, workflow, visibility, lead, createAgileBoard };
+        return projects.create(createOptions);
+      }
 
       default:
         throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, assessCapabilities`);

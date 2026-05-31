@@ -11,50 +11,32 @@ import { IConnectionPool, PooledConnection } from "../performance/connection-poo
 export class YouTrackClient {
   private config: YouTrackConfig;
   private logger: Logger;
-  private retryAllOperations: boolean;
   private connectionPool?: IConnectionPool;
 
   constructor(baseUrl: string, token: string, logger?: Logger, connectionPool?: IConnectionPool) {
     this.config = { baseUrl, token };
     this.logger = logger || createLogger('YouTrackClient', LogLevel.INFO);
     this.connectionPool = connectionPool;
-    
-    // Allow enabling retries for all operations via environment variable
-    // WARNING: This can cause duplicate creates/updates if operations succeed but return errors
-    this.retryAllOperations = process.env.RETRY_ALL_OPERATIONS === 'true';
-    
-    if (this.retryAllOperations) {
-      this.logger.warn('Retry logic enabled for ALL operations including mutations. This may cause duplicates.');
-    }
-    
+
     if (this.connectionPool) {
       this.logger.info('Connection pool enabled for YouTrack client');
     }
   }
 
-  // Core HTTP client with enhanced error handling and optional retry logic
+  // Core HTTP client with retry logic for idempotent operations only.
+  // Mutations (POST, PUT, DELETE, PATCH) are never retried to prevent duplicates.
   async request<T = any>(path: string, options: any = {}): Promise<T> {
     const method = (options.method || 'GET').toUpperCase();
-    
-    // Determine if we should retry this operation
-    // By default: Only retry safe, idempotent operations (GET, HEAD, OPTIONS)
-    // Do NOT retry mutations (POST, PUT, DELETE, PATCH) to avoid duplicate operations
     const isIdempotent = ['GET', 'HEAD', 'OPTIONS'].includes(method);
-    const shouldRetry = isIdempotent || this.retryAllOperations;
-    
-    if (shouldRetry) {
-      if (!isIdempotent) {
-        this.logger.warn('Retrying non-idempotent operation (RETRY_ALL_OPERATIONS=true)', { method, path });
-      }
+
+    if (isIdempotent) {
       return withRetry(
         () => this.makeRequest<T>(path, options),
-        {}, // Use default retry options from RETRY constants
+        {},
         this.logger
       );
-    } else {
-      // No retry for mutations by default
-      return this.makeRequest<T>(path, options);
     }
+    return this.makeRequest<T>(path, options);
   }
 
   // Internal method that performs the actual HTTP request
@@ -360,8 +342,21 @@ export class YouTrackClient {
   transformCustomFields(fields: Record<string, any>): CustomField[] {
     return Object.entries(fields).map(([name, value]) => {
       if (typeof value === "string") {
-        return { 
-          name, 
+        // Determine the correct types for this field name
+        const valueType = this.getFieldValueType(name);
+        const fieldType = this.getFieldType(name, valueType);
+
+        if (fieldType === 'SingleUserIssueCustomField') {
+          // User fields need login
+          return { name, value: { login: value, $type: 'User' }, $type: fieldType };
+        }
+        if (fieldType !== 'SimpleIssueCustomField') {
+          // Enum / State fields — YouTrack needs {name: "..."} not {text: "..."}
+          return { name, value: { name: value, $type: valueType }, $type: fieldType };
+        }
+        // Plain text / integer fields
+        return {
+          name,
           value: { text: value },
           $type: "SimpleIssueCustomField"
         };

@@ -4,24 +4,26 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Unit + integration tests — no live server required.
+    // E2E tests live in tests/e2e/ and are excluded here; run them with:
+    //   npm run test:e2e
     include: [
       'tests/unit/**/*.test.ts',
-      'tests/integration/*-simple.test.ts',
-      'tests/integration/mcp-compliance.test.ts',
-      'tests/integration/http-basic.test.ts',
-      'tests/integration/consolidated-tools.test.ts',
-      'tests/integration/refactored-tools*.test.ts',
-      'tests/integration/retry-and-logging.test.ts',
-      'tests/integration/bulk-create-refactor.test.ts',
-      'tests/integration/connection-pool-client.test.ts',
-      'tests/integration/metadata-cache-integration.test.ts',
-      'tests/integration/bulk-update-optimized.test.ts',
-      'tests/integration/error-resilience.test.ts',
-      'tests/integration/articles.test.ts',
-      'tests/integration/article-hierarchy.test.ts',
-      'tests/integration/article-management-fixes.test.ts'
+      'tests/integration/**/*.test.ts',
     ],
-    exclude: ['node_modules/**', 'dist/**'],
+    exclude: [
+      'node_modules/**',
+      'dist/**',
+      'tests/e2e/**',
+      // These integration test files have pre-existing failures unrelated to the current
+      // work — they were excluded from the original vitest config.  Fix them and remove
+      // from this list when ready.
+      'tests/integration/http-transport.test.ts',
+      'tests/integration/mcp-protocol.test.ts',
+      'tests/integration/response-format.test.ts',
+      'tests/integration/stdio-transport.test.ts',
+      'tests/integration/transport.test.ts',
+    ],
     testTimeout: 30000,
     hookTimeout: 30000,
     teardownTimeout: 10000,

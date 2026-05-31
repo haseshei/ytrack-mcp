@@ -5,10 +5,35 @@
  * verifying connection reuse, failure handling, and backward compatibility.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { YouTrackClient, resetYouTrackClient } from '../../src/youtrack/client.js';
 import { ConnectionPool, IConnectionPool } from '../../src/performance/connection-pool.js';
 import { createLogger, LogLevel } from '../../src/logging/logger.js';
+
+// Provide a controlled undici mock so the test is self-contained and immune to
+// mocks leaked from other test files.  The Agent class is needed by ConnectionPool;
+// `request` simulates a 401 for valid hosts and ENOTFOUND for invalid hosts.
+vi.mock('undici', () => ({
+  Agent: class MockAgent {
+    constructor(_opts?: any) {}
+    close() { return Promise.resolve(); }
+  },
+  request: vi.fn(async (url: string, _options: any) => {
+    // Simulate connection-level errors for invalid hosts
+    if (url.includes('invalid-host') || url.includes('invalid.local')) {
+      const err = new Error('getaddrinfo ENOTFOUND invalid-host-that-does-not-exist.local');
+      (err as any).code = 'ENOTFOUND';
+      throw err;
+    }
+    // Simulate 401 Unauthorized for valid server (connection is healthy, token is wrong)
+    return {
+      statusCode: 401,
+      body: {
+        text: async () => JSON.stringify({ error: 'Unauthorized', error_description: 'Invalid token' })
+      }
+    };
+  })
+}));
 
 describe('YouTrack Client with Connection Pool Integration', () => {
   let client: YouTrackClient;

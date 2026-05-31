@@ -1,19 +1,11 @@
 // Bulk operations for YouTrack issues and task hierarchies
 // This module provides shared logic for bulk issue creation and hierarchy management
 // Used by: createIssuesWithHierarchy, bulkCreateIssues
+// NOTE: This module is re-exported via src/youtrack/index.ts but is not directly imported
+// by any tool file — it may be orphaned and is retained here for reference.
 
-import { getYouTrackClient } from "./client.js";
-import { createIssue } from "./issues.js";
-import { createLink } from "./issue-links.js";
-import { MCPError, ErrorType } from "../error-handling.js";
-import {
-  validateTaskHierarchy as validateTaskHierarchyExtracted,
-  throwIfInvalid,
-  type ProjectCapabilities,
-} from "./validation/hierarchy-validation.js";
 import { createLogger, LogLevel } from "../logging/logger.js";
 
-const client = () => getYouTrackClient();
 const logger = createLogger('BulkOperations', LogLevel.INFO);
 
 // Task hierarchy item interface
@@ -111,95 +103,4 @@ export interface BulkTaskCreationResult {
     dependencyLinks: number;       // Dependency links created
   };
 }
-
-/**
- * Creates a single issue with smart type mapping and field handling
- * This is a reusable function that can be used by multiple tools
- * 
- * @param projectKey - Project key (e.g., "TH")
- * @param issueSpec - Issue specification with summary, description, type, etc.
- * @param projectCapabilities - Project capabilities for type mapping
- * @param configurationIssues - Object to track configuration issues (modified in place)
- * @returns Created issue information
- */
-export async function createIssueWithTypeMapping(
-  projectKey: string,
-  issueSpec: IssueCreationSpec,
-  projectCapabilities: ProjectCapabilities,
-  configurationIssues: ConfigurationIssues
-): Promise<CreatedIssueInfo> {
-  // Determine actual issue type to use (with smart mapping)
-  let actualType = issueSpec.type;
-  if (!projectCapabilities.availableIssueTypes.includes(issueSpec.type)) {
-    // Check for common type variations
-    // Maps requested types to their common variations in YouTrack
-    const typeVariations: Record<string, string> = {
-      'Story': 'User Story',
-      'User Story': 'Story',
-      'Feature': 'Epic',
-      'Epic': 'Feature',
-      'task': 'Task',  // Handle lowercase variations
-      'bug': 'Bug',
-      'epic': 'Epic',
-      'story': 'Story'
-    };
-    
-    const alternativeType = typeVariations[issueSpec.type];
-    if (alternativeType && projectCapabilities.availableIssueTypes.includes(alternativeType)) {
-      actualType = alternativeType;
-      configurationIssues.fallbacksApplied.push({
-        requested: issueSpec.type,
-        actual: actualType,
-        reason: `Mapped '${issueSpec.type}' to '${actualType}' (available in project)`
-      });
-    } else {
-      // Type not available, apply fallback
-      actualType = 'Task'; // Default fallback
-      configurationIssues.fallbacksApplied.push({
-        requested: issueSpec.type,
-        actual: actualType,
-        reason: `Issue type '${issueSpec.type}' not available in project. Available types: ${projectCapabilities.availableIssueTypes.join(', ')}`
-      });
-      
-      if (!configurationIssues.missingIssueTypes.includes(issueSpec.type)) {
-        configurationIssues.missingIssueTypes.push(issueSpec.type);
-      }
-    }
-  }
-  
-  // Prepare issue fields
-  const fields: Record<string, any> = {};
-  
-  if (actualType) fields.Type = { name: actualType, $type: "EnumBundleElement" };
-  if (issueSpec.priority) fields.Priority = { name: issueSpec.priority, $type: "EnumBundleElement" };
-  
-  // Handle estimation fields dynamically
-  if (issueSpec.estimate && projectCapabilities.customFields.estimation.length > 0) {
-    const estimationField = projectCapabilities.customFields.estimation[0];
-    fields[estimationField] = issueSpec.estimate;
-  }
-  
-  // Set assignee if specified
-  if (issueSpec.assignee) {
-    fields.Assignee = { login: issueSpec.assignee };
-  }
-  
-  // Add tags if specified
-  if (issueSpec.tags && issueSpec.tags.length > 0) {
-    fields.Tags = issueSpec.tags.map(tag => ({ name: tag }));
-  }
-
-  // Create the issue
-  const createdIssue = await createIssue(projectKey, issueSpec.summary, issueSpec.description, fields);
-  
-  return {
-    id: createdIssue.id,
-    idReadable: createdIssue.idReadable,
-    summary: issueSpec.summary,
-    url: `${process.env.YT_BASE}/issue/${createdIssue.idReadable}`,
-    actualType: actualType
-  };
-}
-
-
 

@@ -47,6 +47,12 @@ vi.mock('../../src/tools/registry.js', () => ({
   })
 }));
 
+// Mock the repository container so tools can call getRepositoryContainer() in tests.
+vi.mock('../../src/ports/container.js', () => ({
+  getRepositoryContainer: vi.fn(),
+  setRepositoryContainer: vi.fn()
+}));
+
 describe('createIssuesWithHierarchy tool', () => {
   let createIssueMock: any;
   let createLinkMock: any;
@@ -88,6 +94,21 @@ describe('createIssuesWithHierarchy tool', () => {
 
     // Set environment variable for URL generation
     process.env.YT_BASE = 'https://track.example.com';
+
+    // Wire container mock to delegate to the youtrack/issues.js mock above.
+    const containerModule = await import('../../src/ports/container.js');
+    (containerModule.getRepositoryContainer as ReturnType<typeof vi.fn>).mockReturnValue({
+      issues: {
+        create: (project: string, summary: string, opts?: any) =>
+          createIssueMock(project, summary, opts),
+        get: vi.fn(),
+        update: vi.fn(),
+        search: vi.fn().mockResolvedValue([]),
+        bulkCreate: vi.fn().mockResolvedValue([]),
+        link: vi.fn().mockResolvedValue(undefined),
+        changeState: vi.fn(),
+      }
+    });
   });
 
   describe('creating issues with parent references', () => {

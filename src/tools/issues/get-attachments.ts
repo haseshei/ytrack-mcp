@@ -1,6 +1,7 @@
 // Get issue attachments tool
 
 import { registerTool } from "../registry.js";
+// TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
 
 registerTool(
   "getAttachments",

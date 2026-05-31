@@ -393,8 +393,8 @@ describe('Error Handling and Resilience', () => {
 
       const result = await orchestrator.execute(input, mockUpdateFn);
 
-      // Should have timing metrics
-      expect(result.summary.duration).toBeGreaterThan(0);
+      // Should have timing metrics (duration can be 0ms when JIT is warm)
+      expect(result.summary.duration).toBeGreaterThanOrEqual(0);
       expect(result.summary.total).toBe(3);
       expect(result.summary.succeeded).toBe(2);
       expect(result.summary.failed).toBe(1);

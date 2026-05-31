@@ -77,6 +77,7 @@ export interface IMetadataCache {
  */
 export class MetadataCache implements IMetadataCache {
   private cache: Map<string, CacheEntry<any>>;
+  private pending: Map<string, Promise<any>>;
   private hits: number;
   private misses: number;
   private config: CacheConfig;
@@ -84,6 +85,7 @@ export class MetadataCache implements IMetadataCache {
 
   constructor(config?: Partial<CacheConfig>) {
     this.cache = new Map();
+    this.pending = new Map();
     this.hits = 0;
     this.misses = 0;
     this.config = {
@@ -130,8 +132,23 @@ export class MetadataCache implements IMetadataCache {
         key,
         reason: entry ? 'expired' : 'not_found',
       });
-      
-      const data = await fetchFn();
+
+      // In-flight deduplication: if a fetch for this key is already in progress,
+      // await the same promise instead of issuing a redundant concurrent request.
+      if (this.pending.has(key)) {
+        logger.debug('Awaiting in-flight fetch', { key });
+        const data = await this.pending.get(key)!;
+        return data as T;
+      }
+
+      const fetchPromise = fetchFn();
+      this.pending.set(key, fetchPromise);
+      let data: T;
+      try {
+        data = await fetchPromise;
+      } finally {
+        this.pending.delete(key);
+      }
 
       // Store in cache (with error handling)
       try {
@@ -176,11 +193,12 @@ export class MetadataCache implements IMetadataCache {
   }
 
   /**
-   * Set cache entry with TTL
+   * Set cache entry with TTL.
+   * Eviction guard: only evict when the key is genuinely new.
+   * Updating an existing key must never evict a third entry.
    */
   private set<T>(key: string, data: T, ttl: number): void {
-    // Enforce max size by removing oldest entry
-    if (this.cache.size >= this.config.maxSize) {
+    if (this.cache.size >= this.config.maxSize && !this.cache.has(key)) {
       const firstKey = this.cache.keys().next().value;
       if (firstKey) {
         this.cache.delete(firstKey);

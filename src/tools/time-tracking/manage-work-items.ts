@@ -1,7 +1,7 @@
 // Manage work items (time tracking) tool
 
 import { registerTool } from "../registry.js";
-import * as TimeTracking from "../../youtrack/time-tracking.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 import { TIME } from "../../config/index.js";
 
 registerTool(
@@ -55,39 +55,34 @@ registerTool(
     }
   },
   async ({ action, issueId, workItemId, minutes, description, date, workType = "Development", userLogin }) => {
+    const workItems = getRepositoryContainer().workItems;
+
     switch (action) {
       case "add":
         if (!minutes) throw new Error("Minutes required for add action");
-        
-        // Use specialized methods for different work types
-        if (workType === "Testing") {
-          return TimeTracking.logTestingTime(issueId, minutes, description);
-        } else if (workType === "Code Review") {
-          return TimeTracking.logReviewTime(issueId, minutes, description);
-        } else {
-          return TimeTracking.addWorkItem(issueId, minutes, description, date);
-        }
+        return workItems.add(issueId, minutes, description, date, workType);
 
       case "get":
-        return TimeTracking.getWorkItems(issueId);
+        return workItems.list(issueId);
 
       case "update":
         if (!workItemId) throw new Error("Work item ID required for update action");
-        return TimeTracking.updateWorkItem(issueId, workItemId, minutes, description);
+        return workItems.update(issueId, workItemId, minutes!, description);
 
       case "delete":
         if (!workItemId) throw new Error("Work item ID required for delete action");
-        await TimeTracking.deleteWorkItem(issueId, workItemId);
+        await workItems.delete(issueId, workItemId);
         return { success: true, message: "Work item deleted" };
 
-      case "total":
+      case "total": {
         if (userLogin) {
-          const totalMinutes = await TimeTracking.getTimeSpentByUser(issueId, userLogin);
+          const totalMinutes = await workItems.timeByUser(issueId, userLogin);
           return { issueId, userLogin, totalMinutes, totalHours: Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES };
         } else {
-          const totalMinutes = await TimeTracking.getTotalTimeSpent(issueId);
+          const totalMinutes = await workItems.totalTime(issueId);
           return { issueId, totalMinutes, totalHours: Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES };
         }
+      }
 
       default:
         throw new Error(`Invalid action: ${action}. Must be one of: add, get, update, delete, total`);

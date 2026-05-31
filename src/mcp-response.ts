@@ -374,12 +374,7 @@ export class MCPResponseTransformer {
         return `Found ${data.length} project${data.length === 1 ? '' : 's'}: ${projectList}`;
       }
       
-      // Comments - validate nested properties
-      if (firstItem.text && firstItem.author) {
-        return `Found ${data.length} comment${data.length === 1 ? '' : 's'}`;
-      }
-      
-      // Work items - validate nested properties before reduce
+      // Work items — check duration BEFORE comments because work items also have text+author
       if (firstItem.duration) {
         const totalMinutes = data.reduce((sum, item) => {
           // Add null checks for nested properties
@@ -389,7 +384,12 @@ export class MCPResponseTransformer {
         const hours = Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES;
         return `Found ${data.length} work item${data.length === 1 ? '' : 's'}, total: ${hours} hours`;
       }
-      
+
+      // Comments — text + author but no duration
+      if (firstItem.text && firstItem.author) {
+        return `Found ${data.length} comment${data.length === 1 ? '' : 's'}`;
+      }
+
       // Attachments - validate nested properties
       if (firstItem.name && firstItem.mimeType) {
         return `Found ${data.length} attachment${data.length === 1 ? '' : 's'}`;
@@ -459,6 +459,14 @@ export class MCPResponseTransformer {
         return `Work item: ${minutes} minutes${description}`;
       }
       
+      // Wrapped article list response from manageArticles 'list' action
+      if (Array.isArray(data.articles)) {
+        const count = data.count ?? data.articles.length;
+        const articleList = data.articles.slice(0, 5).map((a: any) => a?.idReadable).filter(Boolean).join(', ');
+        const more = count > 5 ? ` and ${count - 5} more` : '';
+        return `Found ${count} article${count === 1 ? '' : 's'}${articleList ? ': ' + articleList + more : ''}`;
+      }
+
       // Article - validate nested properties
       if (data.idReadable && data.summary && data.hasContent !== undefined) {
         const contentInfo = data.hasContent 

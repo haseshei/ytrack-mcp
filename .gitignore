@@ -123,3 +123,7 @@ temp-*.js
 # Helper scripts for smoke tests
 
 scripts/
+
+# Backup env files (may contain real credentials)
+.env.backup
+*.env.backup

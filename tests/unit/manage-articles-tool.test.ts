@@ -40,6 +40,13 @@ vi.mock('../../src/tools/registry.js', () => ({
   })
 }));
 
+// Mock the repository container — delegate to the youtrack/articles.js mocks so
+// existing call-site assertions continue to work after the Phase 3 port migration.
+vi.mock('../../src/ports/container.js', () => ({
+  getRepositoryContainer: vi.fn(),
+  setRepositoryContainer: vi.fn()
+}));
+
 describe('manageArticles tool', () => {
   let listArticlesMock: any;
   let getArticleMock: any;
@@ -97,6 +104,36 @@ describe('manageArticles tool', () => {
     appendContentMock.mockResolvedValue(mockArticle);
     prependContentMock.mockResolvedValue(mockArticle);
     replaceInContentMock.mockResolvedValue(mockArticle);
+
+    // Wire the container mock to delegate to the youtrack/articles.js mocks above.
+    // This keeps the existing call-site assertions valid after the Phase 3 migration.
+    //
+    // Key delegation notes:
+    //   - list: pass skip/top as-is (undefined when not provided) so tests can assert on undefined
+    //   - get: port interface is get(id) — no pagination arg; content pagination is client-side in the tool
+    //   - appendContent/prependContent: pass addWhitespace through so tests can assert on it
+    const containerModule = await import('../../src/ports/container.js');
+    (containerModule.getRepositoryContainer as ReturnType<typeof vi.fn>).mockReturnValue({
+      articles: {
+        list: (opts?: { skip?: number; top?: number }) =>
+          listArticlesMock(opts?.skip, opts?.top),
+        get: (id: string) => getArticleMock(id),
+        create: (input: any) => createArticleMock(input),
+        update: (id: string, updates: any) => updateArticleMock(id, updates),
+        delete: (id: string) => deleteArticleMock(id),
+        appendContent: (id: string, content: string, addWhitespace?: boolean) =>
+          appendContentMock(id, content, addWhitespace),
+        prependContent: (id: string, content: string, addWhitespace?: boolean) =>
+          prependContentMock(id, content, addWhitespace),
+        replaceInContent: (id: string, searchText: string, replaceWith: string) =>
+          replaceInContentMock(id, searchText, replaceWith),
+        listProjectTags: vi.fn().mockResolvedValue([]),
+        setParent: vi.fn().mockResolvedValue(mockArticle),
+        removeParent: vi.fn().mockResolvedValue(mockArticle),
+        getChildren: vi.fn().mockResolvedValue([]),
+        getParent: vi.fn().mockResolvedValue(null),
+      }
+    });
   });
 
   describe('action routing', () => {
@@ -122,7 +159,8 @@ describe('manageArticles tool', () => {
 
       await handler(input);
 
-      expect(getArticleMock).toHaveBeenCalledWith('NP-A-1', undefined);
+      // Port interface: get(id) — no pagination arg; content pagination is applied client-side
+      expect(getArticleMock).toHaveBeenCalledWith('NP-A-1');
       expect(listArticlesMock).not.toHaveBeenCalled();
       expect(createArticleMock).not.toHaveBeenCalled();
     });
@@ -175,7 +213,8 @@ describe('manageArticles tool', () => {
 
       await handler(input);
 
-      expect(appendContentMock).toHaveBeenCalledWith('NP-A-1', '\nNew content');
+      // addWhitespace defaults to true when not provided in input
+      expect(appendContentMock).toHaveBeenCalledWith('NP-A-1', '\nNew content', true);
       expect(updateArticleMock).not.toHaveBeenCalled();
       expect(prependContentMock).not.toHaveBeenCalled();
     });
@@ -189,7 +228,8 @@ describe('manageArticles tool', () => {
 
       await handler(input);
 
-      expect(prependContentMock).toHaveBeenCalledWith('NP-A-1', 'New content\n');
+      // addWhitespace defaults to true when not provided in input
+      expect(prependContentMock).toHaveBeenCalledWith('NP-A-1', 'New content\n', true);
       expect(updateArticleMock).not.toHaveBeenCalled();
       expect(appendContentMock).not.toHaveBeenCalled();
     });
@@ -267,10 +307,30 @@ describe('manageArticles tool', () => {
 
         await handler(input);
 
-        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1', undefined);
+        // Port interface: get(id) — content pagination is client-side in the tool handler
+        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1');
       });
 
       it('should pass pagination options when provided', async () => {
+        // Content pagination is applied client-side after fetching the full article.
+        // Verify: repository still called with just articleId, result has contentPagination shape.
+        const longContent = 'x'.repeat(10000);
+        getArticleMock.mockResolvedValue({
+          ...((global as any).__defaultMockArticle ?? {}),
+          id: '226-0',
+          idReadable: 'NP-A-1',
+          summary: 'Test Article',
+          content: longContent,
+          project: { id: '81-1', shortName: 'NP', name: 'Project' },
+          created: Date.now(),
+          updated: Date.now(),
+          hasStar: false,
+          tags: [],
+          hasContent: true,
+          contentLength: longContent.length,
+          isRecent: true
+        });
+
         const input = {
           action: 'get',
           articleId: 'NP-A-1',
@@ -278,42 +338,72 @@ describe('manageArticles tool', () => {
           contentLength: 5000
         };
 
-        await handler(input);
+        const result = await handler(input);
 
-        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1', {
-          contentStart: 0,
-          contentLength: 5000
-        });
+        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1');
+        expect(result.content).toHaveLength(5000);
+        expect(result.contentPagination).toBeDefined();
+        expect(result.contentPagination.totalLength).toBe(longContent.length);
       });
 
       it('should pass pagination options when only contentStart provided', async () => {
+        const longContent = 'a'.repeat(3000) + 'b'.repeat(3000);
+        getArticleMock.mockResolvedValue({
+          id: '226-0',
+          idReadable: 'NP-A-1',
+          summary: 'Test Article',
+          content: longContent,
+          project: { id: '81-1', shortName: 'NP', name: 'Project' },
+          created: Date.now(),
+          updated: Date.now(),
+          hasStar: false,
+          tags: [],
+          hasContent: true,
+          contentLength: longContent.length,
+          isRecent: true
+        });
+
         const input = {
           action: 'get',
           articleId: 'NP-A-1',
-          contentStart: 5000
+          contentStart: 3000
         };
 
-        await handler(input);
+        const result = await handler(input);
 
-        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1', {
-          contentStart: 5000,
-          contentLength: undefined
-        });
+        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1');
+        expect(result.content).toMatch(/^b+$/);
+        expect(result.contentPagination.start).toBe(3000);
       });
 
       it('should pass pagination options when only contentLength provided', async () => {
+        const longContent = 'z'.repeat(5000);
+        getArticleMock.mockResolvedValue({
+          id: '226-0',
+          idReadable: 'NP-A-1',
+          summary: 'Test Article',
+          content: longContent,
+          project: { id: '81-1', shortName: 'NP', name: 'Project' },
+          created: Date.now(),
+          updated: Date.now(),
+          hasStar: false,
+          tags: [],
+          hasContent: true,
+          contentLength: longContent.length,
+          isRecent: true
+        });
+
         const input = {
           action: 'get',
           articleId: 'NP-A-1',
           contentLength: 3000
         };
 
-        await handler(input);
+        const result = await handler(input);
 
-        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1', {
-          contentStart: undefined,
-          contentLength: 3000
-        });
+        expect(getArticleMock).toHaveBeenCalledWith('NP-A-1');
+        expect(result.content).toHaveLength(3000);
+        expect(result.contentPagination.end).toBe(3000);
       });
     });
 
@@ -481,7 +571,8 @@ describe('manageArticles tool', () => {
 
         await handler(input);
 
-        expect(appendContentMock).toHaveBeenCalledWith('NP-A-1', '\nNew content');
+        // addWhitespace defaults to true
+        expect(appendContentMock).toHaveBeenCalledWith('NP-A-1', '\nNew content', true);
       });
     });
 
@@ -513,7 +604,8 @@ describe('manageArticles tool', () => {
 
         await handler(input);
 
-        expect(prependContentMock).toHaveBeenCalledWith('NP-A-1', 'New content\n');
+        // addWhitespace defaults to true
+        expect(prependContentMock).toHaveBeenCalledWith('NP-A-1', 'New content\n', true);
       });
     });
 
@@ -666,8 +758,10 @@ describe('manageArticles tool', () => {
 
       const result = await handler(input);
 
-      expect(result).toEqual(mockArticles);
-      expect(result).toHaveLength(2);
+      // list returns { articles, count, note, pagination } — not raw array
+      expect(result.articles).toEqual(mockArticles);
+      expect(result.articles).toHaveLength(2);
+      expect(result.count).toBe(2);
     });
 
     it('should return single article from getArticle', async () => {
@@ -726,8 +820,10 @@ describe('manageArticles tool', () => {
 
       const result = await handler(input);
 
-      expect(result).toEqual(mockArticle);
-      expect(result.idReadable).toBe('NP-A-1');
+      // create returns { article, success, message, metadata, note } — not raw article
+      expect(result.article).toEqual(mockArticle);
+      expect(result.success).toBe(true);
+      expect(result.article.idReadable).toBe('NP-A-1');
     });
 
     it('should return updated article from updateArticle', async () => {
@@ -755,8 +851,10 @@ describe('manageArticles tool', () => {
 
       const result = await handler(input);
 
-      expect(result).toEqual(mockArticle);
-      expect(result.summary).toBe('Updated Article');
+      // update returns { article, success, message, metadata, note } — not raw article
+      expect(result.article).toEqual(mockArticle);
+      expect(result.success).toBe(true);
+      expect(result.article.summary).toBe('Updated Article');
     });
 
     it('should return success message from deleteArticle', async () => {
@@ -799,8 +897,10 @@ describe('manageArticles tool', () => {
 
       const result = await handler(input);
 
-      expect(result).toEqual(mockArticle);
-      expect(result.contentLength).toBe(33);
+      // appendContent returns { article, success, message, metadata, note } — not raw article
+      expect(result.article).toEqual(mockArticle);
+      expect(result.success).toBe(true);
+      expect(result.article.contentLength).toBe(33);
     });
 
     it('should return updated article from prependContent', async () => {
@@ -829,8 +929,10 @@ describe('manageArticles tool', () => {
 
       const result = await handler(input);
 
-      expect(result).toEqual(mockArticle);
-      expect(result.contentLength).toBe(35);
+      // prependContent returns { article, success, message, metadata, note } — not raw article
+      expect(result.article).toEqual(mockArticle);
+      expect(result.success).toBe(true);
+      expect(result.article.contentLength).toBe(35);
     });
 
     it('should return updated article from replaceInContent', async () => {
@@ -860,8 +962,10 @@ describe('manageArticles tool', () => {
 
       const result = await handler(input);
 
-      expect(result).toEqual(mockArticle);
-      expect(result.content).toContain('new');
+      // replaceInContent returns { article, success, message, metadata, note } — not raw article
+      expect(result.article).toEqual(mockArticle);
+      expect(result.success).toBe(true);
+      expect(result.article.content).toContain('new');
     });
   });
 });

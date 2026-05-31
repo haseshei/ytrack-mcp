@@ -4,157 +4,203 @@ import { MCPProtocolHandler } from '../../src/transport/mcp-protocol.js';
 import { getToolsObject, getMcpSchemas } from '../../src/tools/index.js';
 import { setupMockEnvironment, cleanupMockEnvironment, mockArticles } from '../helpers/mock-youtrack.js';
 import { createLogger, LogLevel } from '../../src/logging/logger.js';
+import { setRepositoryContainer } from '../../src/ports/container.js';
+import { YouTrackArticleRepository } from '../../src/adapters/youtrack/youtrack-article-repository.js';
 
-describe('Article Hierarchy Integration Tests', () => {
-  let protocolHandler: MCPProtocolHandler;
+// Mock the undici request function for article hierarchy endpoints (must be at module level for Vitest hoisting)
+vi.mock('undici', () => ({
+  Agent: class MockAgent {
+    constructor(_opts?: any) {}
+    close() { return Promise.resolve(); }
+  },
+  request: vi.fn(async (url: string, options: any) => {
+    const path = url.replace(/^https?:\/\/[^/]+/, '');
+    const method = options?.method || 'GET';
 
-  beforeAll(() => {
-    // Setup mock YouTrack API and environment
-    setupMockEnvironment();
-    
-    // Mock the undici request function for article hierarchy endpoints
-    vi.mock('undici', () => ({
-      request: vi.fn(async (url: string, options: any) => {
-        const path = url.replace(/^https?:\/\/[^/]+/, '');
-        const method = options?.method || 'GET';
-        
-        let statusCode = 200;
-        let responseBody: any = {};
-        
-        // Articles endpoints with hierarchy support
-        if (path.startsWith('/api/articles')) {
-          const articleIdMatch = path.match(/\/api\/articles\/([^/]+)/);
-          const articleId = articleIdMatch ? articleIdMatch[1].split('?')[0] : null;
-          
-          // Get child articles
-          if (path.includes('/childArticles')) {
-            const urlParams = new URLSearchParams(path.split('?')[1] || '');
-            const skip = parseInt(urlParams.get('$skip') || '0');
-            const top = parseInt(urlParams.get('$top') || '50');
-            
-            const parentArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+    let statusCode = 200;
+    let responseBody: any = {};
+
+    // Articles endpoints with hierarchy support
+    if (path.startsWith('/api/articles')) {
+      const articleIdMatch = path.match(/\/api\/articles\/([^/]+)/);
+      const articleId = articleIdMatch ? articleIdMatch[1].split('?')[0] : null;
+
+      // Get child articles
+      if (path.includes('/childArticles')) {
+        const urlParams = new URLSearchParams(path.split('?')[1] || '');
+        const skip = parseInt(urlParams.get('$skip') || '0');
+        const top = parseInt(urlParams.get('$top') || '50');
+
+        const parentArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+        if (!parentArticle) {
+          statusCode = 404;
+          responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+        } else {
+          const children = parentArticle.childArticles || [];
+          responseBody = children.slice(skip, skip + top);
+        }
+      }
+      // Get parent article
+      else if (path.includes('/parentArticle') && method === 'GET') {
+        const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+        if (!childArticle) {
+          statusCode = 404;
+          responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+        } else {
+          responseBody = childArticle.parentArticle || null;
+        }
+      }
+      // Set parent article
+      else if (path.includes('/parentArticle') && method === 'POST') {
+        const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+        if (!childArticle) {
+          statusCode = 404;
+          responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+        } else {
+          const body = options?.body ? JSON.parse(options.body) : {};
+          const parentId = body.id;
+
+          // Check for self-reference
+          if (childArticle.id === parentId || childArticle.idReadable === parentId) {
+            statusCode = 422;
+            responseBody = {
+              error: 'Validation failed',
+              error_description: 'Article cannot be its own parent'
+            };
+          } else {
+            const parentArticle = mockArticles.find(a => a.id === parentId || a.idReadable === parentId);
+
             if (!parentArticle) {
               statusCode = 404;
-              responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+              responseBody = { error: 'Parent article not found', error_description: `Parent article ${parentId} does not exist` };
             } else {
-              const children = parentArticle.childArticles || [];
-              responseBody = children.slice(skip, skip + top);
-            }
-          }
-          // Get parent article
-          else if (path.includes('/parentArticle') && method === 'GET') {
-            const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-            if (!childArticle) {
-              statusCode = 404;
-              responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
-            } else {
-              responseBody = childArticle.parentArticle || null;
-            }
-          }
-          // Set parent article
-          else if (path.includes('/parentArticle') && method === 'POST') {
-            const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-            if (!childArticle) {
-              statusCode = 404;
-              responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
-            } else {
-              const body = options?.body ? JSON.parse(options.body) : {};
-              const parentId = body.id;
-              
-              // Check for self-reference
-              if (childArticle.id === parentId || childArticle.idReadable === parentId) {
+              // Check for circular reference (simplified check)
+              let current = parentArticle;
+              let isCircular = false;
+              const visited = new Set<string>();
+
+              while (current && current.parentArticle) {
+                if (visited.has(current.id)) break;
+                visited.add(current.id);
+
+                if (current.parentArticle.id === childArticle.id) {
+                  isCircular = true;
+                  break;
+                }
+
+                current = mockArticles.find(a => a.id === current.parentArticle?.id) as any;
+              }
+
+              if (isCircular) {
                 statusCode = 422;
-                responseBody = { 
-                  error: 'Validation failed', 
-                  error_description: 'Article cannot be its own parent' 
+                responseBody = {
+                  error: 'Circular reference detected',
+                  error_description: `Setting ${childArticle.idReadable} as child of ${parentArticle.idReadable} would create a circular reference`
                 };
               } else {
-                const parentArticle = mockArticles.find(a => a.id === parentId || a.idReadable === parentId);
-                
-                if (!parentArticle) {
-                  statusCode = 404;
-                  responseBody = { error: 'Parent article not found', error_description: `Parent article ${parentId} does not exist` };
-                } else {
-                  // Check for circular reference (simplified check)
-                  let current = parentArticle;
-                  let isCircular = false;
-                  const visited = new Set<string>();
-                  
-                  while (current && current.parentArticle) {
-                    if (visited.has(current.id)) break;
-                    visited.add(current.id);
-                    
-                    if (current.parentArticle.id === childArticle.id) {
-                      isCircular = true;
-                      break;
-                    }
-                    
-                    current = mockArticles.find(a => a.id === current.parentArticle?.id) as any;
+                // Return updated child article with new parent
+                responseBody = {
+                  ...childArticle,
+                  parentArticle: {
+                    id: parentArticle.id,
+                    idReadable: parentArticle.idReadable,
+                    summary: parentArticle.summary
                   }
-                  
-                  if (isCircular) {
-                    statusCode = 422;
-                    responseBody = { 
-                      error: 'Circular reference detected', 
-                      error_description: `Setting ${childArticle.idReadable} as child of ${parentArticle.idReadable} would create a circular reference` 
-                    };
-                  } else {
-                    // Return updated child article with new parent
-                    responseBody = {
-                      ...childArticle,
-                      parentArticle: {
-                        id: parentArticle.id,
-                        idReadable: parentArticle.idReadable,
-                        summary: parentArticle.summary
-                      }
-                    };
-                  }
-                }
+                };
               }
             }
           }
-          // Remove parent article
-          else if (path.includes('/parentArticle') && method === 'DELETE') {
-            const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-            if (!childArticle) {
-              statusCode = 404;
-              responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
-            } else {
-              // Return updated child article without parent
-              responseBody = {
-                ...childArticle,
-                parentArticle: null
-              };
-            }
+        }
+      }
+      // Remove parent article
+      else if (path.includes('/parentArticle') && method === 'DELETE') {
+        const childArticle = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+        if (!childArticle) {
+          statusCode = 404;
+          responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+        } else {
+          // Return updated child article without parent
+          responseBody = {
+            ...childArticle,
+            parentArticle: null
+          };
+        }
+      }
+      // Get single article
+      else if (articleId && method === 'GET') {
+        const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+        if (!article) {
+          statusCode = 404;
+          responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+        } else {
+          responseBody = article;
+        }
+      }
+      // List articles
+      else if (method === 'GET' && !articleId) {
+        const urlParams = new URLSearchParams(path.split('?')[1] || '');
+        const skip = parseInt(urlParams.get('$skip') || '0');
+        const top = parseInt(urlParams.get('$top') || '50');
+        responseBody = mockArticles.slice(skip, skip + top);
+      }
+      // Create article
+      else if (method === 'POST' && !articleId) {
+        const body = options?.body ? JSON.parse(options.body) : {};
+        const parentId = body.parentArticle?.id;
+        let parentArticle: { id: string; idReadable: string; summary: string } | null = null;
+
+        if (parentId) {
+          const parent = mockArticles.find(a => a.id === parentId || a.idReadable === parentId);
+          if (!parent) {
+            statusCode = 404;
+            responseBody = { error: 'Parent article not found', error_description: `Parent article ${parentId} does not exist` };
+          } else {
+            parentArticle = {
+              id: parent.id,
+              idReadable: parent.idReadable,
+              summary: parent.summary
+            };
           }
-          // Get single article
-          else if (articleId && method === 'GET') {
-            const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-            if (!article) {
-              statusCode = 404;
-              responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
-            } else {
-              responseBody = article;
-            }
-          }
-          // List articles
-          else if (method === 'GET' && !articleId) {
-            const urlParams = new URLSearchParams(path.split('?')[1] || '');
-            const skip = parseInt(urlParams.get('$skip') || '0');
-            const top = parseInt(urlParams.get('$top') || '50');
-            responseBody = mockArticles.slice(skip, skip + top);
-          }
-          // Create article
-          else if (method === 'POST' && !articleId) {
-            const body = options?.body ? JSON.parse(options.body) : {};
-            const parentId = body.parentArticle?.id;
-            let parentArticle: { id: string; idReadable: string; summary: string } | null = null;
-            
-            if (parentId) {
-              const parent = mockArticles.find(a => a.id === parentId || a.idReadable === parentId);
+        }
+
+        if (statusCode === 200) {
+          responseBody = {
+            id: 'new-article-id',
+            idReadable: 'TEST-A-999',
+            summary: body.summary || 'New Article',
+            content: body.content || '',
+            project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+            reporter: { login: 'testuser', fullName: 'Test User' },
+            created: Date.now(),
+            updated: Date.now(),
+            updatedBy: { login: 'testuser', fullName: 'Test User' },
+            hasStar: false,
+            tags: body.tags || [],
+            parentArticle,
+            childArticles: [],
+            hasChildren: false
+          };
+        }
+      }
+      // Update article
+      else if (method === 'POST' && articleId) {
+        const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+        if (!article) {
+          statusCode = 404;
+          responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+        } else {
+          const body = options?.body ? JSON.parse(options.body) : {};
+
+          // Handle parentArticle update
+          let parentArticle = article.parentArticle;
+          if ('parentArticle' in body) {
+            if (body.parentArticle === null) {
+              parentArticle = null;
+            } else if (body.parentArticle?.id) {
+              const parent = mockArticles.find(a => a.id === body.parentArticle.id);
               if (!parent) {
                 statusCode = 404;
-                responseBody = { error: 'Parent article not found', error_description: `Parent article ${parentId} does not exist` };
+                responseBody = { error: 'Parent article not found' };
               } else {
                 parentArticle = {
                   id: parent.id,
@@ -163,95 +209,56 @@ describe('Article Hierarchy Integration Tests', () => {
                 };
               }
             }
-            
-            if (statusCode === 200) {
-              responseBody = {
-                id: 'new-article-id',
-                idReadable: 'TEST-A-999',
-                summary: body.summary || 'New Article',
-                content: body.content || '',
-                project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
-                reporter: { login: 'testuser', fullName: 'Test User' },
-                created: Date.now(),
-                updated: Date.now(),
-                updatedBy: { login: 'testuser', fullName: 'Test User' },
-                hasStar: false,
-                tags: body.tags || [],
-                parentArticle,
-                childArticles: [],
-                hasChildren: false
-              };
-            }
           }
-          // Update article
-          else if (method === 'POST' && articleId) {
-            const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-            if (!article) {
-              statusCode = 404;
-              responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
-            } else {
-              const body = options?.body ? JSON.parse(options.body) : {};
-              
-              // Handle parentArticle update
-              let parentArticle = article.parentArticle;
-              if ('parentArticle' in body) {
-                if (body.parentArticle === null) {
-                  parentArticle = null;
-                } else if (body.parentArticle?.id) {
-                  const parent = mockArticles.find(a => a.id === body.parentArticle.id);
-                  if (!parent) {
-                    statusCode = 404;
-                    responseBody = { error: 'Parent article not found' };
-                  } else {
-                    parentArticle = {
-                      id: parent.id,
-                      idReadable: parent.idReadable,
-                      summary: parent.summary
-                    };
-                  }
-                }
-              }
-              
-              if (statusCode === 200) {
-                responseBody = {
-                  ...article,
-                  summary: body.summary !== undefined ? body.summary : article.summary,
-                  content: body.content !== undefined ? body.content : article.content,
-                  tags: body.tags !== undefined ? body.tags : article.tags,
-                  parentArticle,
-                  updated: Date.now()
-                };
-              }
-            }
+
+          if (statusCode === 200) {
+            responseBody = {
+              ...article,
+              summary: body.summary !== undefined ? body.summary : article.summary,
+              content: body.content !== undefined ? body.content : article.content,
+              tags: body.tags !== undefined ? body.tags : article.tags,
+              parentArticle,
+              updated: Date.now()
+            };
           }
         }
-        // Projects endpoint for project resolution
-        else if (path.startsWith('/api/admin/projects')) {
-          if (path.includes('TEST')) {
-            responseBody = { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' };
-          } else {
-            statusCode = 404;
-            responseBody = { error: 'Project not found' };
-          }
-        }
-        // Default 404 for unknown endpoints
-        else {
-          statusCode = 404;
-          responseBody = { error: 'Not found' };
-        }
-        
-        return {
-          statusCode,
-          body: {
-            text: async () => JSON.stringify(responseBody)
-          }
-        };
-      })
-    }));
+      }
+    }
+    // Projects endpoint for project resolution
+    else if (path.startsWith('/api/admin/projects')) {
+      if (path.includes('TEST')) {
+        responseBody = [{ id: 'test-project-id', shortName: 'TEST', name: 'Test Project' }];
+      } else {
+        responseBody = [];
+      }
+    }
+    // Default 404 for unknown endpoints
+    else {
+      statusCode = 404;
+      responseBody = { error: 'Not found' };
+    }
+
+    return {
+      statusCode,
+      body: {
+        text: async () => JSON.stringify(responseBody)
+      }
+    };
+  })
+}));
+
+describe('Article Hierarchy Integration Tests', () => {
+  let protocolHandler: MCPProtocolHandler;
+
+  beforeAll(() => {
+    // Setup mock YouTrack API and environment
+    setupMockEnvironment();
+    setRepositoryContainer({ articles: new YouTrackArticleRepository() } as any);
   });
 
   afterAll(() => {
     cleanupMockEnvironment();
+    setRepositoryContainer(null as any);
   });
 
   beforeEach(() => {

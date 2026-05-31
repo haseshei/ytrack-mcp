@@ -1,7 +1,7 @@
 // Update issue fields tool
 
 import { registerTool } from "../registry.js";
-import * as Issues from "../../youtrack/issues.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 
 registerTool(
   "updateIssue",
@@ -25,7 +25,7 @@ registerTool(
             description: "Field name. Use 'Summary' for the issue TITLE/HEADLINE, 'Description' for the detailed BODY TEXT. Other fields: 'State', 'Assignee', 'Priority', 'Type', etc."
           },
           value: {
-            type: "string", 
+            type: "string",
             description: "New field value (e.g., 'In Progress', 'Critical', 'john.doe', 'New issue title')"
           }
         },
@@ -38,7 +38,7 @@ registerTool(
     for (const field of fields) {
       fieldsObject[field.name] = field.value;
     }
-    return Issues.updateIssue(id, fieldsObject);
+    return getRepositoryContainer().issues.update(id, fieldsObject);
   },
   {
     title: "Update Issue Fields"

@@ -7,11 +7,83 @@
  * Requirements: 8.1, 8.2, 8.3, 8.4
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { bulkUpdateIssues } from '../../src/youtrack/issues.js';
-import { mockYouTrackAPI, setupMockEnvironment, cleanupMockEnvironment } from '../helpers/mock-youtrack.js';
+import { mockYouTrackAPI, setupMockEnvironment, cleanupMockEnvironment, mockIssues } from '../helpers/mock-youtrack.js';
 import { BulkUpdateInput } from '../../src/youtrack/types.js';
 import { BulkUpdateOptions } from '../../src/performance/bulk-update-orchestrator.js';
+
+// vi.mock must be at module level so Vitest can hoist it. The mockYouTrackAPI()
+// helper also calls vi.mock but that call is inside a function and won't be hoisted.
+vi.mock('undici', () => ({
+  Agent: class MockAgent {
+    constructor(_opts?: any) {}
+    close() { return Promise.resolve(); }
+  },
+  request: vi.fn(async (url: string, options: any) => {
+    const path = url.replace(/^https?:\/\/[^/]+/, '');
+    const method = options?.method || 'GET';
+
+    let statusCode = 200;
+    let responseBody: any = {};
+
+    if (path.startsWith('/api/admin/projects')) {
+      responseBody = [{ id: 'test-project-id', shortName: 'TEST', name: 'Test Project' }];
+    } else if (path.startsWith('/api/issues')) {
+      if (method === 'POST') {
+        // Create / update issue
+        const issueIdMatch = path.match(/\/api\/issues\/([^/?]+)/);
+        const issueId = issueIdMatch?.[1];
+        if (issueId) {
+          // Update — return updated issue or 404 for obviously invalid IDs
+          const knownPrefixes = ['TEST-'];
+          const isKnown = knownPrefixes.some(p => issueId.startsWith(p));
+          if (!isKnown) {
+            statusCode = 404;
+            responseBody = { error: 'Issue not found', error_description: `Issue ${issueId} does not exist` };
+          } else {
+            responseBody = {
+              id: issueId,
+              idReadable: issueId,
+              summary: 'Updated Issue',
+              project: { shortName: 'TEST' },
+              customFields: []
+            };
+          }
+        } else {
+          // Create new issue
+          responseBody = { id: 'new-issue-id', idReadable: 'TEST-999', summary: 'New Issue', project: { shortName: 'TEST' }, customFields: [] };
+        }
+      } else {
+        // GET issues
+        const issueIdMatch = path.match(/\/api\/issues\/([^/?]+)/);
+        const issueId = issueIdMatch?.[1];
+        if (issueId) {
+          const knownPrefixes = ['TEST-'];
+          const isKnown = knownPrefixes.some(p => issueId.startsWith(p));
+          if (!isKnown) {
+            statusCode = 404;
+            responseBody = { error: 'Issue not found' };
+          } else {
+            responseBody = { id: issueId, idReadable: issueId, summary: 'Test Issue', project: { shortName: 'TEST' }, customFields: [] };
+          }
+        } else {
+          responseBody = mockIssues;
+        }
+      }
+    } else if (path.startsWith('/api/admin/users/me')) {
+      responseBody = { id: 'test-user-id', login: 'testuser', fullName: 'Test User' };
+    } else {
+      statusCode = 404;
+      responseBody = { error: 'Not found' };
+    }
+
+    return {
+      statusCode,
+      body: { text: async () => JSON.stringify(responseBody) }
+    };
+  })
+}));
 
 describe('Optimized Bulk Update Integration Tests', () => {
   beforeAll(() => {
@@ -350,7 +422,8 @@ describe('Optimized Bulk Update Integration Tests', () => {
 
       expect(result.summary.duration).toBeDefined();
       expect(typeof result.summary.duration).toBe('number');
-      expect(result.summary.duration).toBeGreaterThan(0);
+      // Duration can be 0ms when operations complete under 1ms in a warm JIT
+      expect(result.summary.duration).toBeGreaterThanOrEqual(0);
     });
 
     it('should include batch count in summary', async () => {

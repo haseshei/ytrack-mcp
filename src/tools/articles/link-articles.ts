@@ -1,7 +1,7 @@
 // Link articles tool for managing parent-child relationships
 
 import { registerTool } from "../registry.js";
-import * as Articles from "../../youtrack/articles.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 import { MCPError, ErrorType } from "../../error-handling.js";
 
 registerTool(
@@ -27,69 +27,43 @@ registerTool(
     }
   },
   async ({ action, childArticleId, parentArticleId }) => {
+    const articles = getRepositoryContainer().articles;
+
     switch (action) {
-      case "setParent":
-        // Validate required parameters for setParent
+      case "setParent": {
         if (!parentArticleId) {
-          throw new MCPError(
-            "parentArticleId is required for 'setParent' action",
-            ErrorType.PARAMETER_ERROR,
-            {
-              code: "MISSING_PARENT_ID",
-              details: { action, childArticleId },
-              suggestions: [
-                "Provide parentArticleId parameter to specify which article should be the parent",
-                "Use 'removeParent' action if you want to unlink the article instead"
-              ]
-            }
-          );
+          throw new MCPError("parentArticleId is required for 'setParent' action", ErrorType.PARAMETER_ERROR, {
+            code: "MISSING_PARENT_ID",
+            details: { action, childArticleId },
+            suggestions: ["Provide parentArticleId parameter to specify which article should be the parent", "Use 'removeParent' action if you want to unlink the article instead"]
+          });
         }
 
-        // Check for self-reference (child === parent)
         if (childArticleId === parentArticleId) {
-          throw new MCPError(
-            "Cannot link article to itself as parent",
-            ErrorType.PARAMETER_ERROR,
-            {
-              code: "SELF_REFERENCE",
-              details: { childArticleId, parentArticleId },
-              suggestions: [
-                "Choose a different parent article",
-                "An article cannot be its own parent"
-              ]
-            }
-          );
+          throw new MCPError("Cannot link article to itself as parent", ErrorType.PARAMETER_ERROR, {
+            code: "SELF_REFERENCE",
+            details: { childArticleId, parentArticleId },
+            suggestions: ["Choose a different parent article", "An article cannot be its own parent"]
+          });
         }
 
-        // Call setParentArticle function (includes circular reference check)
         try {
-          const updatedArticle = await Articles.setParentArticle(childArticleId, parentArticleId);
-          
+          const updatedArticle = await articles.setParent(childArticleId, parentArticleId);
           return {
             success: true,
             message: `Article ${childArticleId} is now a child of ${parentArticleId}`,
             article: updatedArticle
           };
         } catch (error) {
-          // Re-throw MCP errors with enhanced context
           if (error instanceof MCPError) {
-            // Add helpful context for circular reference errors
             if (error.details?.code === "CIRCULAR_REFERENCE") {
               throw new MCPError(
                 `Cannot link ${childArticleId} under ${parentArticleId}: would create circular reference in article hierarchy`,
                 ErrorType.PARAMETER_ERROR,
                 {
                   code: "CIRCULAR_REFERENCE",
-                  details: { 
-                    childArticleId, 
-                    parentArticleId,
-                    explanation: "The parent article is already a descendant of the child article"
-                  },
-                  suggestions: [
-                    "Choose a different parent article that is not a descendant of the child",
-                    "Remove the existing parent-child relationship first using 'removeParent'",
-                    "Reorganize the hierarchy to avoid circular dependencies"
-                  ]
+                  details: { childArticleId, parentArticleId, explanation: "The parent article is already a descendant of the child article" },
+                  suggestions: ["Choose a different parent article that is not a descendant of the child", "Remove the existing parent-child relationship first using 'removeParent'", "Reorganize the hierarchy to avoid circular dependencies"]
                 }
               );
             }
@@ -97,38 +71,28 @@ registerTool(
           }
           throw error;
         }
+      }
 
-      case "removeParent":
-        // Call removeParentArticle function
+      case "removeParent": {
         try {
-          const updatedArticle = await Articles.removeParentArticle(childArticleId);
-          
+          const updatedArticle = await articles.removeParent(childArticleId);
           return {
             success: true,
             message: `Article ${childArticleId} is now a top-level article (parent removed)`,
             article: updatedArticle
           };
         } catch (error) {
-          // Re-throw with enhanced context
-          if (error instanceof MCPError) {
-            throw error;
-          }
+          if (error instanceof MCPError) throw error;
           throw error;
         }
+      }
 
       default:
-        throw new MCPError(
-          `Invalid action: ${action}`,
-          ErrorType.PARAMETER_ERROR,
-          {
-            code: "INVALID_ACTION",
-            details: { action },
-            suggestions: [
-              "Use 'setParent' to link a child article under a parent",
-              "Use 'removeParent' to unlink an article and make it top-level"
-            ]
-          }
-        );
+        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, {
+          code: "INVALID_ACTION",
+          details: { action },
+          suggestions: ["Use 'setParent' to link a child article under a parent", "Use 'removeParent' to unlink an article and make it top-level"]
+        });
     }
   },
   {

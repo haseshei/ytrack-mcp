@@ -200,11 +200,15 @@ function buildLinkCommand(linkType: string, targetIssueId: string, direction: Li
   const normalizedType = linkType.toLowerCase();
   
   // Map link types to command syntax
-  // Commands API uses specific syntax for different link types
+  // Commands API uses specific syntax for different link types.
+  // Both the exact YouTrack link-type name (e.g. "depend") and common aliases are listed.
   const commandMap: Record<string, string> = {
     'subtask': direction === 'outward' ? `subtask of ${targetIssueId}` : `parent for ${targetIssueId}`,
+    'depend':  direction === 'outward' ? `depends on ${targetIssueId}` : `is required for ${targetIssueId}`,
     'depends': direction === 'outward' ? `depends on ${targetIssueId}` : `is required for ${targetIssueId}`,
+    'depends on': direction === 'outward' ? `depends on ${targetIssueId}` : `is required for ${targetIssueId}`,
     'relates': `relates to ${targetIssueId}`,
+    'relate': `relates to ${targetIssueId}`,
     'duplicates': direction === 'outward' ? `duplicates ${targetIssueId}` : `is duplicated by ${targetIssueId}`,
     'duplicate': direction === 'outward' ? `duplicates ${targetIssueId}` : `is duplicated by ${targetIssueId}`
   };
@@ -223,15 +227,19 @@ async function createLinkViaLinksAPI(
   direction: LinkDirection
 ): Promise<void> {
   // For links API, we need to determine which issue to use as the base
-  // and which direction to specify
+  // and which direction to specify.
+  // The body must be an array of link objects.
   const baseIssueId = direction === 'outward' ? fromIssueId : toIssueId;
   const linkedIssueId = direction === 'outward' ? toIssueId : fromIssueId;
-  
+
   await client().request(`/api/issues/${encodeURIComponent(baseIssueId)}/links`, {
     method: 'POST',
-    body: {
-      linkType: { name: linkType },
-      issues: [{ id: linkedIssueId }]
-    }
+    body: [
+      {
+        direction: direction === 'outward' ? 'OUTWARD' : 'INWARD',
+        linkType: { name: linkType },
+        issues: [{ id: linkedIssueId }]
+      }
+    ]
   });
 }

@@ -1,17 +1,69 @@
 // Integration tests for consolidated search functionality and tool operations
-import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
 import { MCPProtocolHandler } from '../../src/transport/mcp-protocol.js';
 import { getToolsObject, getMcpSchemas } from '../../src/tools/index.js';
-import { mockYouTrackAPI, setupMockEnvironment, cleanupMockEnvironment } from '../helpers/mock-youtrack.js';
+import { setupMockEnvironment, cleanupMockEnvironment } from '../helpers/mock-youtrack.js';
 import { createLogger, LogLevel } from '../../src/logging/logger.js';
+
+// Top-level hoisted mock — vi.mock() inside a function body is NOT hoisted by vitest,
+// so mockYouTrackAPI() never took effect and calls leaked to the real server.
+// This mock is the canonical replacement.
+vi.mock('undici', () => ({
+  Agent: class MockAgent {
+    constructor(_opts?: any) {}
+    close() { return Promise.resolve(); }
+  },
+  request: vi.fn(async (url: string, options: any) => {
+    const path = url.replace(/^https?:\/\/[^/]+/, '');
+    const method = (options?.method || 'GET').toUpperCase();
+
+    const mockIssue = {
+      id: 'test-issue-1', idReadable: 'TEST-1', summary: 'Test Issue 1',
+      description: 'desc', resolved: null,
+      project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+      customFields: [{ name: 'State', value: { name: 'In Progress', isResolved: false, $type: 'StateBundleElement' }, $type: 'StateIssueCustomField' }],
+      reporter: { login: 'testuser', fullName: 'Test User' },
+      created: Date.now(), updated: Date.now()
+    };
+    const mockProject = { id: 'test-project-id', shortName: 'TEST', name: 'Test Project', description: 'A test project' };
+    const mockUser = { id: 'test-user-id', login: 'testuser', fullName: 'Test User', email: 'test@example.com' };
+
+    let statusCode = 200;
+    let responseBody: any = {};
+
+    if (path.startsWith('/api/admin/projects')) {
+      responseBody = method === 'GET' ? [mockProject] : mockProject;
+    } else if (path.startsWith('/api/issues')) {
+      if (method === 'GET') {
+        // search or single
+        responseBody = path.includes('?') ? [mockIssue] : mockIssue;
+      } else {
+        // create / update / state change
+        responseBody = mockIssue;
+      }
+    } else if (path.startsWith('/api/admin/users/me')) {
+      responseBody = mockUser;
+    } else if (path.startsWith('/api/articles')) {
+      responseBody = [];
+    } else if (path.startsWith('/api/tags')) {
+      responseBody = [];
+    } else {
+      statusCode = 404;
+      responseBody = { error: 'Not found' };
+    }
+
+    return { statusCode, body: { text: async () => JSON.stringify(responseBody) } };
+  })
+}));
 
 describe('Consolidated Tools Integration Tests', () => {
   let protocolHandler: MCPProtocolHandler;
 
   beforeAll(() => {
-    // Setup mock YouTrack API and environment
+    // Setup environment variables
     setupMockEnvironment();
-    mockYouTrackAPI();
+    // NOTE: mockYouTrackAPI() is intentionally NOT called here — its vi.mock() is not
+    // hoisted and the top-level mock above supersedes it.
   });
 
   afterAll(() => {

@@ -1,11 +1,12 @@
 /**
  * Link issues tool - creates links between existing YouTrack issues
- * 
+ *
  * This tool links existing issues together with various relationship types.
  * Use this when you need to establish relationships between issues that already exist.
  */
 
 import { registerTool } from "../registry.js";
+// TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
 import { createLink, validateIssueIds, LinkDirection } from "../../youtrack/issue-links.js";
 import { validateProjectKey } from "../validation/issue-validation.js";
 import { MCPError, ErrorType } from "../../error-handling.js";

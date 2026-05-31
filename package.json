@@ -2,22 +2,27 @@
   "name": "youtrack-mcp",
   "version": "0.1.0",
   "type": "module",
+  "bin": {
+    "youtrack-mcp": "dist/mcp-multi-transport-server.js"
+  },
   "scripts": {
     "dev": "node --watch --loader ts-node/esm src/mcp-multi-transport-server.ts",
     "build": "tsc -p .",
+    "postbuild": "chmod +x dist/mcp-multi-transport-server.js",
     "start": "node dist/mcp-multi-transport-server.js",
     "start:stdio": "STDIO_ENABLED=true HTTP_ENABLED=false node dist/mcp-multi-transport-server.js",
     "start:http": "STDIO_ENABLED=false HTTP_ENABLED=true node dist/mcp-multi-transport-server.js",
     "start:multi": "MCP_MODE=multi node dist/mcp-multi-transport-server.js",
     "test": "vitest --run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "vitest --run --config vitest.e2e.config.ts",
+    "test:e2e:watch": "vitest --config vitest.e2e.config.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.2",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "morgan": "^1.10.0",
-    "node-fetch": "^3.3.2",
     "undici": "^6.19.8",
     "zod": "^3.23.8"
   },

@@ -5,12 +5,17 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MCPError, ErrorType } from '../../src/error-handling.js';
 
-// Mock the YouTrack client
+// Shared client mock — must be a singleton so articles.ts and the test see the same object.
+// Using module-level vi.fn references and a factory that always returns the same instance.
+const mockRequest = vi.fn();
+const mockGetStandardFields = vi.fn();
+const mockTransformArticle = vi.fn();
+
 vi.mock('../../src/youtrack/client.js', () => ({
   getYouTrackClient: vi.fn(() => ({
-    request: vi.fn(),
-    getStandardFields: vi.fn(),
-    transformArticle: vi.fn()
+    request: mockRequest,
+    getStandardFields: mockGetStandardFields,
+    transformArticle: mockTransformArticle
   }))
 }));
 
@@ -36,23 +41,21 @@ vi.mock('../../src/logging/logger.js', () => ({
 }));
 
 describe('Article operations', () => {
-  let clientMock: any;
+  // clientMock is now the shared module-level mock — articles.ts always gets the same instance.
   let findProjectByKeyCachedMock: any;
 
   beforeEach(async () => {
-    // Clear all mocks
+    // Clear all mocks (resets return values set via mockReturnValue/mockImplementation)
     vi.clearAllMocks();
-
-    // Get mocked functions
-    const clientModule = await import('../../src/youtrack/client.js');
-    clientMock = (clientModule.getYouTrackClient as any)();
+    // Reset modules to flush articles.ts's module-level tagCache between tests
+    vi.resetModules();
 
     const cacheModule = await import('../../src/youtrack/metadata-cache-integration.js');
     findProjectByKeyCachedMock = cacheModule.findProjectByKeyCached as any;
 
-    // Set up default mock behavior
-    clientMock.getStandardFields.mockReturnValue('id,idReadable,summary,project,created,updated');
-    clientMock.transformArticle.mockImplementation((article: any) => ({
+    // Set up default mock behavior on the shared singleton instances
+    mockGetStandardFields.mockReturnValue('id,idReadable,summary,project,created,updated');
+    mockTransformArticle.mockImplementation((article: any) => ({
       ...article,
       hasContent: !!article.content,
       contentLength: article.content?.length || 0,
@@ -87,38 +90,38 @@ describe('Article operations', () => {
         }
       ];
 
-      clientMock.request.mockResolvedValue(mockArticles);
+      mockRequest.mockResolvedValue(mockArticles);
 
       const { listArticles } = await import('../../src/youtrack/articles.js');
       const result = await listArticles(0, 10);
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('/api/articles?fields=')
       );
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('$skip=0&$top=10')
       );
-      expect(clientMock.getStandardFields).toHaveBeenCalledWith('article', false);
-      expect(clientMock.transformArticle).toHaveBeenCalledTimes(2);
+      expect(mockGetStandardFields).toHaveBeenCalledWith('article', false);
+      expect(mockTransformArticle).toHaveBeenCalledTimes(2);
       expect(result).toHaveLength(2);
     });
 
     it('should use default pagination parameters', async () => {
-      clientMock.request.mockResolvedValue([]);
+      mockRequest.mockResolvedValue([]);
 
       const { listArticles } = await import('../../src/youtrack/articles.js');
       await listArticles();
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('$skip=0')
       );
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('$top=42')
       );
     });
 
     it('should handle errors and transform them', async () => {
-      clientMock.request.mockRejectedValue(new Error('Network error'));
+      mockRequest.mockRejectedValue(new Error('Network error'));
 
       const { listArticles } = await import('../../src/youtrack/articles.js');
       
@@ -140,16 +143,16 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request.mockResolvedValue(mockArticle);
+      mockRequest.mockResolvedValue(mockArticle);
 
       const { getArticle } = await import('../../src/youtrack/articles.js');
       const result = await getArticle('NP-A-1');
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('/api/articles/NP-A-1')
       );
-      expect(clientMock.getStandardFields).toHaveBeenCalledWith('article', true);
-      expect(clientMock.transformArticle).toHaveBeenCalledWith(mockArticle);
+      expect(mockGetStandardFields).toHaveBeenCalledWith('article', true);
+      expect(mockTransformArticle).toHaveBeenCalledWith(mockArticle);
       expect(result.content).toBe('Article content');
     });
 
@@ -166,7 +169,7 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request.mockResolvedValue(mockArticle);
+      mockRequest.mockResolvedValue(mockArticle);
 
       const { getArticle } = await import('../../src/youtrack/articles.js');
       const result = await getArticle('NP-A-1', {
@@ -183,7 +186,7 @@ describe('Article operations', () => {
     });
 
     it('should encode article ID in URL', async () => {
-      clientMock.request.mockResolvedValue({
+      mockRequest.mockResolvedValue({
         id: '226-0',
         idReadable: 'NP-A-1',
         summary: 'Test',
@@ -197,7 +200,7 @@ describe('Article operations', () => {
       const { getArticle } = await import('../../src/youtrack/articles.js');
       await getArticle('NP-A-1');
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('NP-A-1')
       );
     });
@@ -216,7 +219,10 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request.mockResolvedValue(mockCreatedArticle);
+      // Tag resolution calls /api/tags first, then the article POST
+      mockRequest
+        .mockResolvedValueOnce([{ id: 'tag-1', name: 'tag1' }, { id: 'tag-2', name: 'tag2' }]) // listProjectTags
+        .mockResolvedValueOnce(mockCreatedArticle); // POST /api/articles
 
       const { createArticle } = await import('../../src/youtrack/articles.js');
       const result = await createArticle({
@@ -227,7 +233,8 @@ describe('Article operations', () => {
       });
 
       expect(findProjectByKeyCachedMock).toHaveBeenCalledWith('NP');
-      expect(clientMock.request).toHaveBeenCalledWith(
+      // Tags are resolved to IDs via /api/tags (global endpoint)
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('/api/articles'),
         expect.objectContaining({
           method: 'POST',
@@ -235,15 +242,16 @@ describe('Article operations', () => {
             project: { id: '81-1' },
             summary: 'New Article',
             content: 'Article content',
-            tags: [{ name: 'tag1' }, { name: 'tag2' }]
+            tags: [{ id: 'tag-1' }, { id: 'tag-2' }]
           })
         })
       );
-      expect(clientMock.getStandardFields).toHaveBeenCalledWith('article', false);
+      // createArticle now requests content fields for accurate metadata
+      expect(mockGetStandardFields).toHaveBeenCalledWith('article', true);
     });
 
     it('should create article without optional fields', async () => {
-      clientMock.request.mockResolvedValue({
+      mockRequest.mockResolvedValue({
         id: '226-0',
         idReadable: 'NP-A-1',
         summary: 'Minimal Article',
@@ -260,7 +268,7 @@ describe('Article operations', () => {
         summary: 'Minimal Article'
       });
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
           body: expect.objectContaining({
@@ -272,7 +280,7 @@ describe('Article operations', () => {
     });
 
     it('should use project cache for project resolution', async () => {
-      clientMock.request.mockResolvedValue({
+      mockRequest.mockResolvedValue({
         id: '226-0',
         idReadable: 'NP-A-1',
         summary: 'Test',
@@ -295,42 +303,55 @@ describe('Article operations', () => {
 
   describe('updateArticle', () => {
     it('should update article successfully', async () => {
-      const mockUpdatedArticle = {
+      const currentArticle = {
         id: '226-0',
         idReadable: 'NP-A-1',
-        summary: 'Updated Article',
+        summary: 'Original Article',
         project: { id: '81-1', shortName: 'NP', name: 'Project' },
         created: Date.now(),
         updated: Date.now(),
         hasStar: false,
-        tags: []
+        tags: [],
+        content: undefined
+      };
+      const mockUpdatedArticle = {
+        ...currentArticle,
+        summary: 'Updated Article',
+        content: 'Updated content'
       };
 
-      clientMock.request.mockResolvedValue(mockUpdatedArticle);
+      // updateArticle with tags: (1) getArticle for current, (2) /api/tags for tag resolution,
+      // (3) GET current article fields via getStandardFields, (4) POST to update
+      mockRequest
+        .mockResolvedValueOnce(currentArticle)           // getArticle to fetch current (for project key)
+        .mockResolvedValueOnce([{ id: 'tag-upd', name: 'updated' }]) // /api/tags global endpoint
+        .mockResolvedValueOnce(mockUpdatedArticle);      // POST update
 
       const { updateArticle } = await import('../../src/youtrack/articles.js');
-      const result = await updateArticle('NP-A-1', {
+      await updateArticle('NP-A-1', {
         summary: 'Updated Article',
         content: 'Updated content',
         tags: ['updated']
       });
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      // Tags are resolved to IDs
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('/api/articles/NP-A-1'),
         expect.objectContaining({
           method: 'POST',
           body: expect.objectContaining({
             summary: 'Updated Article',
             content: 'Updated content',
-            tags: [{ name: 'updated' }]
+            tags: [{ id: 'tag-upd' }]
           })
         })
       );
-      expect(clientMock.getStandardFields).toHaveBeenCalledWith('article', false);
+      // updateArticle now requests content fields for accurate metadata
+      expect(mockGetStandardFields).toHaveBeenCalledWith('article', true);
     });
 
     it('should update only provided fields', async () => {
-      clientMock.request.mockResolvedValue({
+      mockRequest.mockResolvedValue({
         id: '226-0',
         idReadable: 'NP-A-1',
         summary: 'Updated Title',
@@ -346,7 +367,7 @@ describe('Article operations', () => {
         summary: 'Updated Title'
       });
 
-      const callArgs = clientMock.request.mock.calls[0][1];
+      const callArgs = mockRequest.mock.calls[0][1];
       expect(callArgs.body.summary).toBe('Updated Title');
       expect(callArgs.body.content).toBeUndefined();
       expect(callArgs.body.tags).toBeUndefined();
@@ -355,12 +376,12 @@ describe('Article operations', () => {
 
   describe('deleteArticle', () => {
     it('should delete article successfully', async () => {
-      clientMock.request.mockResolvedValue(undefined);
+      mockRequest.mockResolvedValue(undefined);
 
       const { deleteArticle } = await import('../../src/youtrack/articles.js');
       await deleteArticle('NP-A-1');
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('/api/articles/NP-A-1'),
         expect.objectContaining({
           method: 'DELETE'
@@ -369,12 +390,12 @@ describe('Article operations', () => {
     });
 
     it('should encode article ID in URL', async () => {
-      clientMock.request.mockResolvedValue(undefined);
+      mockRequest.mockResolvedValue(undefined);
 
       const { deleteArticle } = await import('../../src/youtrack/articles.js');
       await deleteArticle('NP-A-1');
 
-      expect(clientMock.request).toHaveBeenCalledWith(
+      expect(mockRequest).toHaveBeenCalledWith(
         expect.stringContaining('NP-A-1'),
         expect.anything()
       );
@@ -395,16 +416,18 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request
+      // Whitespace handling: 'Existing content' (no trailing \n) + '\nNew content' (leading \n)
+      // → ensureProperWhitespace adds one extra \n → 'Existing content\n\nNew content'
+      mockRequest
         .mockResolvedValueOnce(existingArticle) // getArticle
-        .mockResolvedValueOnce({ ...existingArticle, content: 'Existing content\nNew content' }); // updateArticle
+        .mockResolvedValueOnce({ ...existingArticle, content: 'Existing content\n\nNew content' }); // updateArticle
 
       const { appendContent } = await import('../../src/youtrack/articles.js');
       await appendContent('NP-A-1', '\nNew content');
 
-      expect(clientMock.request).toHaveBeenCalledTimes(2);
-      const updateCall = clientMock.request.mock.calls[1];
-      expect(updateCall[1].body.content).toBe('Existing content\nNew content');
+      expect(mockRequest).toHaveBeenCalledTimes(2);
+      const updateCall = mockRequest.mock.calls[1];
+      expect(updateCall[1].body.content).toBe('Existing content\n\nNew content');
     });
 
     it('should handle articles without existing content', async () => {
@@ -420,14 +443,14 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request
+      mockRequest
         .mockResolvedValueOnce(existingArticle)
         .mockResolvedValueOnce({ ...existingArticle, content: 'New content' });
 
       const { appendContent } = await import('../../src/youtrack/articles.js');
       await appendContent('NP-A-1', 'New content');
 
-      const updateCall = clientMock.request.mock.calls[1];
+      const updateCall = mockRequest.mock.calls[1];
       expect(updateCall[1].body.content).toBe('New content');
     });
   });
@@ -446,15 +469,17 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request
+      // Whitespace handling: 'New content\n' (trailing \n) + 'Existing content' (no leading \n)
+      // → ensureProperWhitespace adds one extra \n → 'New content\n\nExisting content'
+      mockRequest
         .mockResolvedValueOnce(existingArticle)
-        .mockResolvedValueOnce({ ...existingArticle, content: 'New content\nExisting content' });
+        .mockResolvedValueOnce({ ...existingArticle, content: 'New content\n\nExisting content' });
 
       const { prependContent } = await import('../../src/youtrack/articles.js');
       await prependContent('NP-A-1', 'New content\n');
 
-      const updateCall = clientMock.request.mock.calls[1];
-      expect(updateCall[1].body.content).toBe('New content\nExisting content');
+      const updateCall = mockRequest.mock.calls[1];
+      expect(updateCall[1].body.content).toBe('New content\n\nExisting content');
     });
   });
 
@@ -472,15 +497,16 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request
+      // replaceAll is case-sensitive: 'Hello' matches capital H only, not 'hello'
+      mockRequest
         .mockResolvedValueOnce(existingArticle)
-        .mockResolvedValueOnce({ ...existingArticle, content: 'Hi world, Hi universe' });
+        .mockResolvedValueOnce({ ...existingArticle, content: 'Hi world, hello universe' });
 
       const { replaceInContent } = await import('../../src/youtrack/articles.js');
       await replaceInContent('NP-A-1', 'Hello', 'Hi');
 
-      const updateCall = clientMock.request.mock.calls[1];
-      expect(updateCall[1].body.content).toBe('Hi world, Hi universe');
+      const updateCall = mockRequest.mock.calls[1];
+      expect(updateCall[1].body.content).toBe('Hi world, hello universe');
     });
 
     it('should throw error when article has no content', async () => {
@@ -496,11 +522,11 @@ describe('Article operations', () => {
         tags: []
       };
 
-      clientMock.request.mockResolvedValueOnce(existingArticle);
+      mockRequest.mockResolvedValueOnce(existingArticle);
 
       const { replaceInContent } = await import('../../src/youtrack/articles.js');
       
-      await expect(replaceInContent('NP-A-1', 'old', 'new')).rejects.toThrow(MCPError);
+      await expect(replaceInContent('NP-A-1', 'old', 'new')).rejects.toThrow('has no content to replace');
     });
   });
 });

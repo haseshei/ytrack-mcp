@@ -69,14 +69,15 @@ describe('Article Management Fixes - Unit Tests', () => {
           { id: '0-2', name: 'api' },
           { id: '0-3', name: 'tutorial' }
         ];
-        
+
         mockRequest.mockResolvedValueOnce(mockTags);
-        
+
         const result = await listProjectTags('TEST');
-        
+
         expect(result).toEqual(mockTags);
+        // Tags are now global in YouTrack — use /api/tags not per-project endpoint
         expect(mockRequest).toHaveBeenCalledWith(
-          '/api/admin/projects/test-project-id/tags?fields=id,name'
+          '/api/tags?fields=id,name'
         );
       });
 
@@ -99,57 +100,63 @@ describe('Article Management Fixes - Unit Tests', () => {
         expect(mockRequest).toHaveBeenCalledTimes(1); // Still 1, not called again
       });
 
-      it('should fetch fresh tags on cache miss (different project)', async () => {
-        const mockTags1 = [{ id: '0-1', name: 'tag1' }];
-        const mockTags2 = [{ id: '0-2', name: 'tag2' }];
-        
-        mockRequest.mockResolvedValueOnce(mockTags1);
-        mockRequest.mockResolvedValueOnce(mockTags2);
-        
+      it('should return same global tags regardless of project key', async () => {
+        // Tags are global in YouTrack — listProjectTags always fetches /api/tags.
+        // After the first fetch, the global cache is populated and reused for all projects.
+        const globalTags = [{ id: '0-1', name: 'tag1' }, { id: '0-2', name: 'tag2' }];
+
+        mockRequest.mockResolvedValueOnce(globalTags);
+
         const result1 = await listProjectTags('PROJ1');
-        const result2 = await listProjectTags('PROJ2');
-        
-        expect(result1).toEqual(mockTags1);
-        expect(result2).toEqual(mockTags2);
-        expect(mockRequest).toHaveBeenCalledTimes(2);
+        const result2 = await listProjectTags('PROJ2'); // cache hit — no extra API call
+
+        expect(result1).toEqual(globalTags);
+        expect(result2).toEqual(globalTags);
+        expect(mockRequest).toHaveBeenCalledTimes(1); // only one API call for the global cache
       });
 
       it('should refresh cache after expiration (5 minutes)', async () => {
+        // Cache key is global (__global__); expiry logic is unchanged (5-minute TTL)
         const mockTags1 = [{ id: '0-1', name: 'old-tag' }];
         const mockTags2 = [{ id: '0-2', name: 'new-tag' }];
-        
+
         mockRequest.mockResolvedValueOnce(mockTags1);
-        
+
         // First call
         const result1 = await listProjectTags('TEST');
         expect(result1).toEqual(mockTags1);
-        
-        // Mock time passing (6 minutes)
+
+        // Mock time passing (6 minutes past TTL)
         const originalNow = Date.now;
         Date.now = vi.fn(() => originalNow() + 6 * 60 * 1000);
-        
+
         mockRequest.mockResolvedValueOnce(mockTags2);
-        
-        // Second call after expiration
+
+        // Second call after expiration — should re-fetch
         const result2 = await listProjectTags('TEST');
         expect(result2).toEqual(mockTags2);
         expect(mockRequest).toHaveBeenCalledTimes(2);
-        
+
         // Restore Date.now
         Date.now = originalNow;
       });
 
-      it('should return empty array for project with no tags', async () => {
+      it('should return empty array when YouTrack has no tags', async () => {
         mockRequest.mockResolvedValueOnce([]);
-        
+
         const result = await listProjectTags('EMPTY');
-        
+
         expect(result).toEqual([]);
-        expect(mockRequest).toHaveBeenCalled();
+        expect(mockRequest).toHaveBeenCalledWith('/api/tags?fields=id,name');
       });
 
-      it('should throw error for invalid project', async () => {
-        await expect(listProjectTags('INVALID')).rejects.toThrow();
+      it('should return global tags even for unrecognised project keys', async () => {
+        // Global tag endpoint does not validate project keys
+        const globalTags = [{ id: '0-5', name: 'global-tag' }];
+        mockRequest.mockResolvedValueOnce(globalTags);
+
+        const result = await listProjectTags('INVALID');
+        expect(result).toEqual(globalTags);
       });
     });
 

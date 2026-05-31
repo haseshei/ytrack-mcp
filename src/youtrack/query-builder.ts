@@ -1,5 +1,13 @@
 // Query builder for YouTrack search operations
 
+/**
+ * Escape backslashes and double-quotes in a YouTrack query string value.
+ * Without this, a search like withText('say "hello"') produces an invalid query.
+ */
+function escapeQueryString(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
 export class YouTrackQueryBuilder {
   private conditions: string[] = [];
   private sortField?: string;
@@ -72,17 +80,17 @@ export class YouTrackQueryBuilder {
 
   // Text search
   withText(text: string): this {
-    this.conditions.push(`"${text}"`);
+    this.conditions.push(`"${escapeQueryString(text)}"`);
     return this;
   }
 
   inSummary(text: string): this {
-    this.conditions.push(`summary: "${text}"`);
+    this.conditions.push(`summary: "${escapeQueryString(text)}"`);
     return this;
   }
 
   inDescription(text: string): this {
-    this.conditions.push(`description: "${text}"`);
+    this.conditions.push(`description: "${escapeQueryString(text)}"`);
     return this;
   }
 

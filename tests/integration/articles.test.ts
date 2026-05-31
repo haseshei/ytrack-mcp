@@ -4,6 +4,8 @@ import { MCPProtocolHandler } from '../../src/transport/mcp-protocol.js';
 import { getToolsObject, getMcpSchemas } from '../../src/tools/index.js';
 import { setupMockEnvironment, cleanupMockEnvironment } from '../helpers/mock-youtrack.js';
 import { createLogger, LogLevel } from '../../src/logging/logger.js';
+import { setRepositoryContainer } from '../../src/ports/container.js';
+import { YouTrackArticleRepository } from '../../src/adapters/youtrack/youtrack-article-repository.js';
 
 // Mock articles data
 const mockArticles = [
@@ -48,135 +50,141 @@ const mockArticles = [
   }
 ];
 
+// Mock the undici request function for article endpoints (must be at module level for Vitest hoisting)
+vi.mock('undici', () => ({
+  Agent: class MockAgent {
+    constructor(_opts?: any) {}
+    close() { return Promise.resolve(); }
+  },
+  request: vi.fn(async (url: string, options: any) => {
+    const path = url.replace(/^https?:\/\/[^/]+/, '');
+    const method = options?.method || 'GET';
+
+    let statusCode = 200;
+    let responseBody: any = {};
+
+    // Articles endpoints
+    if (path.startsWith('/api/articles')) {
+      if (method === 'GET') {
+        if (path === '/api/articles' || path.includes('?')) {
+          // List articles
+          const urlParams = new URLSearchParams(path.split('?')[1] || '');
+          const skip = parseInt(urlParams.get('$skip') || '0');
+          const top = parseInt(urlParams.get('$top') || '50');
+          responseBody = mockArticles.slice(skip, skip + top);
+        } else {
+          // Get single article
+          const articleId = path.split('/').pop()?.split('?')[0];
+          const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+
+          if (article) {
+            // Check for content pagination parameters
+            const urlParams = new URLSearchParams(path.split('?')[1] || '');
+            const contentStart = urlParams.get('contentStart');
+            const contentLength = urlParams.get('contentLength');
+
+            responseBody = { ...article };
+
+            if (contentStart !== null || contentLength !== null) {
+              const start = parseInt(contentStart || '0');
+              const length = contentLength ? parseInt(contentLength) : undefined;
+              responseBody.content = article.content?.substring(start, length ? start + length : undefined);
+            }
+          } else {
+            statusCode = 404;
+            responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
+          }
+        }
+      } else if (method === 'POST') {
+        const body = options?.body ? JSON.parse(options.body) : {};
+
+        if (path === '/api/articles' || path.includes('?')) {
+          // Create article
+          if (!body.project || !body.summary) {
+            statusCode = 422;
+            responseBody = { error: 'Validation failed', error_description: 'project and summary are required' };
+          } else {
+            responseBody = {
+              id: 'new-article-id',
+              idReadable: 'TEST-A-999',
+              summary: body.summary,
+              content: body.content,
+              project: { id: body.project.id, shortName: 'TEST', name: 'Test Project' },
+              reporter: { login: 'testuser', fullName: 'Test User' },
+              created: Date.now(),
+              updated: Date.now(),
+              hasStar: false,
+              tags: body.tags || []
+            };
+          }
+        } else {
+          // Update article
+          const articleId = path.split('/').pop()?.split('?')[0];
+          const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+
+          if (article) {
+            responseBody = {
+              ...article,
+              summary: body.summary !== undefined ? body.summary : article.summary,
+              content: body.content !== undefined ? body.content : article.content,
+              tags: body.tags !== undefined ? body.tags : article.tags,
+              updated: Date.now()
+            };
+          } else {
+            statusCode = 404;
+            responseBody = { error: 'Article not found' };
+          }
+        }
+      } else if (method === 'DELETE') {
+        // Delete article
+        const articleId = path.split('/').pop();
+        const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
+
+        if (article) {
+          responseBody = null;
+          statusCode = 200;
+        } else {
+          statusCode = 404;
+          responseBody = { error: 'Article not found' };
+        }
+      }
+    }
+    // Projects endpoint for project resolution
+    else if (path.startsWith('/api/admin/projects')) {
+      if (path.includes('TEST')) {
+        responseBody = { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' };
+      } else {
+        statusCode = 404;
+        responseBody = { error: 'Project not found' };
+      }
+    }
+    // Default 404 for unknown endpoints
+    else {
+      statusCode = 404;
+      responseBody = { error: 'Not found' };
+    }
+
+    return {
+      statusCode,
+      body: {
+        text: async () => JSON.stringify(responseBody)
+      }
+    };
+  })
+}));
+
 describe('Article Management Integration Tests', () => {
   let protocolHandler: MCPProtocolHandler;
 
   beforeAll(() => {
     // Setup mock YouTrack API and environment
     setupMockEnvironment();
-    
-    // Mock the undici request function for article endpoints
-    vi.mock('undici', () => ({
-      request: vi.fn(async (url: string, options: any) => {
-        const path = url.replace(/^https?:\/\/[^/]+/, '');
-        const method = options?.method || 'GET';
-        
-        let statusCode = 200;
-        let responseBody: any = {};
-        
-        // Articles endpoints
-        if (path.startsWith('/api/articles')) {
-          if (method === 'GET') {
-            if (path === '/api/articles' || path.includes('?')) {
-              // List articles
-              const urlParams = new URLSearchParams(path.split('?')[1] || '');
-              const skip = parseInt(urlParams.get('$skip') || '0');
-              const top = parseInt(urlParams.get('$top') || '50');
-              responseBody = mockArticles.slice(skip, skip + top);
-            } else {
-              // Get single article
-              const articleId = path.split('/').pop()?.split('?')[0];
-              const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-              
-              if (article) {
-                // Check for content pagination parameters
-                const urlParams = new URLSearchParams(path.split('?')[1] || '');
-                const contentStart = urlParams.get('contentStart');
-                const contentLength = urlParams.get('contentLength');
-                
-                responseBody = { ...article };
-                
-                if (contentStart !== null || contentLength !== null) {
-                  const start = parseInt(contentStart || '0');
-                  const length = contentLength ? parseInt(contentLength) : undefined;
-                  responseBody.content = article.content?.substring(start, length ? start + length : undefined);
-                }
-              } else {
-                statusCode = 404;
-                responseBody = { error: 'Article not found', error_description: `Article ${articleId} does not exist` };
-              }
-            }
-          } else if (method === 'POST') {
-            const body = options?.body ? JSON.parse(options.body) : {};
-            
-            if (path === '/api/articles' || path.includes('?')) {
-              // Create article
-              if (!body.project || !body.summary) {
-                statusCode = 422;
-                responseBody = { error: 'Validation failed', error_description: 'project and summary are required' };
-              } else {
-                responseBody = {
-                  id: 'new-article-id',
-                  idReadable: 'TEST-A-999',
-                  summary: body.summary,
-                  content: body.content,
-                  project: { id: body.project.id, shortName: 'TEST', name: 'Test Project' },
-                  reporter: { login: 'testuser', fullName: 'Test User' },
-                  created: Date.now(),
-                  updated: Date.now(),
-                  hasStar: false,
-                  tags: body.tags || []
-                };
-              }
-            } else {
-              // Update article
-              const articleId = path.split('/').pop()?.split('?')[0];
-              const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-              
-              if (article) {
-                responseBody = {
-                  ...article,
-                  summary: body.summary !== undefined ? body.summary : article.summary,
-                  content: body.content !== undefined ? body.content : article.content,
-                  tags: body.tags !== undefined ? body.tags : article.tags,
-                  updated: Date.now()
-                };
-              } else {
-                statusCode = 404;
-                responseBody = { error: 'Article not found' };
-              }
-            }
-          } else if (method === 'DELETE') {
-            // Delete article
-            const articleId = path.split('/').pop();
-            const article = mockArticles.find(a => a.idReadable === articleId || a.id === articleId);
-            
-            if (article) {
-              responseBody = null;
-              statusCode = 200;
-            } else {
-              statusCode = 404;
-              responseBody = { error: 'Article not found' };
-            }
-          }
-        }
-        // Projects endpoint for project resolution
-        else if (path.startsWith('/api/admin/projects')) {
-          if (path.includes('TEST')) {
-            responseBody = { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' };
-          } else {
-            statusCode = 404;
-            responseBody = { error: 'Project not found' };
-          }
-        }
-        // Default 404 for unknown endpoints
-        else {
-          statusCode = 404;
-          responseBody = { error: 'Not found' };
-        }
-        
-        return {
-          statusCode,
-          body: {
-            text: async () => JSON.stringify(responseBody)
-          }
-        };
-      })
-    }));
+    setRepositoryContainer({ articles: new YouTrackArticleRepository() } as any);
   });
 
   afterAll(() => {
     cleanupMockEnvironment();
+    setRepositoryContainer(null as any);
   });
 
   beforeEach(() => {

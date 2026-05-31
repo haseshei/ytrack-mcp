@@ -42,6 +42,13 @@ vi.mock('../../src/tools/registry.js', () => ({
   })
 }));
 
+// Mock the repository container — delegate to the youtrack/issues.js mock so
+// existing call-site assertions continue to work after the Phase 3 port migration.
+vi.mock('../../src/ports/container.js', () => ({
+  getRepositoryContainer: vi.fn(),
+  setRepositoryContainer: vi.fn()
+}));
+
 describe('bulkCreateIssues tool', () => {
   let createIssueMock: any;
   let validateProjectKeyMock: any;
@@ -78,6 +85,25 @@ describe('bulkCreateIssues tool', () => {
 
     // Set environment variable for URL generation
     process.env.YT_BASE = 'https://track.example.com';
+
+    // Wire the container mock to delegate to the youtrack/issues.js mock above.
+    // container.issues.create(project, summary, opts) → createIssueMock(project, summary, description, rest)
+    // where rest keeps {} (not undefined) when empty, to match existing assertions.
+    const containerModule = await import('../../src/ports/container.js');
+    (containerModule.getRepositoryContainer as ReturnType<typeof vi.fn>).mockReturnValue({
+      issues: {
+        create: (project: string, summary: string, opts?: Record<string, any>) => {
+          const { description, ...rest } = opts ?? {};
+          return createIssueMock(project, summary, description, rest);
+        },
+        get: vi.fn(),
+        update: vi.fn(),
+        search: vi.fn().mockResolvedValue([]),
+        bulkCreate: vi.fn().mockResolvedValue([]),
+        link: vi.fn().mockResolvedValue(undefined),
+        changeState: vi.fn(),
+      }
+    });
   });
 
   describe('creating multiple unrelated issues', () => {

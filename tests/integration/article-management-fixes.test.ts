@@ -8,6 +8,8 @@ import { MCPProtocolHandler } from '../../src/transport/mcp-protocol.js';
 import { getToolsObject, getMcpSchemas } from '../../src/tools/index.js';
 import { setupMockEnvironment, cleanupMockEnvironment } from '../helpers/mock-youtrack.js';
 import { createLogger, LogLevel } from '../../src/logging/logger.js';
+import { setRepositoryContainer } from '../../src/ports/container.js';
+import { YouTrackArticleRepository } from '../../src/adapters/youtrack/youtrack-article-repository.js';
 
 // Mock tags for testing
 const mockProjectTags = [
@@ -28,6 +30,10 @@ vi.mock('../../src/youtrack/metadata-cache-integration.js', () => ({
 
 // Mock the undici request function
 vi.mock('undici', () => ({
+  Agent: class MockAgent {
+    constructor(_opts?: any) {}
+    close() { return Promise.resolve(); }
+  },
   request: vi.fn(async (url: string, options: any) => {
     const path = url.replace(/^https?:\/\/[^/]+/, '');
     const method = options?.method || 'GET';
@@ -35,10 +41,14 @@ vi.mock('undici', () => ({
     let statusCode = 200;
     let responseBody: any = {};
     
+    // Global tags endpoint — articles.ts calls /api/tags?fields=id,name
+    if (path.startsWith('/api/tags')) {
+      responseBody = mockProjectTags;
+    }
     // Projects endpoint
-    if (path.startsWith('/api/admin/projects')) {
+    else if (path.startsWith('/api/admin/projects')) {
       if (path.includes('/tags')) {
-        // List project tags
+        // List project tags (legacy path — keep for safety)
         const projectId = path.match(/\/api\/admin\/projects\/([^/]+)\/tags/)?.[1];
         if (projectId === 'test-project-id') {
           responseBody = mockProjectTags;
@@ -114,10 +124,12 @@ describe('Article Management Fixes - Integration Tests', () => {
 
   beforeAll(() => {
     setupMockEnvironment();
+    setRepositoryContainer({ articles: new YouTrackArticleRepository() } as any);
   });
 
   afterAll(() => {
     cleanupMockEnvironment();
+    setRepositoryContainer(null as any);
   });
 
   beforeEach(() => {

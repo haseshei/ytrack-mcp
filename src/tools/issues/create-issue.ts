@@ -3,7 +3,7 @@
  */
 
 import { registerTool } from "../registry.js";
-import { createIssue as createIssueImpl } from "../../youtrack/issues.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 import {
   validateIssueCreation,
   CreateIssueParams,
@@ -79,31 +79,27 @@ registerTool(
     };
     validateIssueCreation(params);
 
-    // Prepare fields for issue creation
+    // Build custom fields object
     const fields: Record<string, any> = {};
 
     if (type) {
       fields.Type = { name: type, $type: "EnumBundleElement" };
     }
-
     if (priority) {
       fields.Priority = { name: priority, $type: "EnumBundleElement" };
     }
-
     if (assignee) {
       fields.Assignee = { login: assignee, $type: "User" };
     }
-
     if (state) {
       fields.State = { name: state, $type: "StateBundleElement" };
     }
-
     if (tags && tags.length > 0) {
       fields.Tags = tags.map((tag: string) => ({ name: tag }));
     }
 
-    // Create the issue
-    return createIssueImpl(project, summary, description, fields);
+    // description is passed inside fields; the adapter extracts it to the root level
+    return getRepositoryContainer().issues.create(project, summary, { description, ...fields });
   },
   {
     title: "Create Issue",

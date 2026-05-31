@@ -1,7 +1,7 @@
 // Get issue details tool
 
 import { registerTool } from "../registry.js";
-import * as Issues from "../../youtrack/issues.js";
+import { getRepositoryContainer } from "../../ports/container.js";
 
 registerTool(
   "getIssue",
@@ -14,7 +14,7 @@ registerTool(
       required: true
     }
   },
-  async ({ id }) => Issues.getIssue(id),
+  async ({ id }) => getRepositoryContainer().issues.get(id),
   {
     title: "Get Issue Details",
     annotations: { readOnlyHint: true }

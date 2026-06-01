@@ -39,7 +39,8 @@ jobs:
 
       - name: Provision YouTrack
         run: |
-          node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts > /tmp/yt_env.txt
+          node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts > /tmp/yt_env.txt 2>/tmp/yt_err.txt \
+            || (echo "=== provisioning stderr ===" && cat /tmp/yt_err.txt && exit 1)
           grep -E '^[A-Z_][A-Z0-9_]*=.+' /tmp/yt_env.txt >> "$GITHUB_ENV"
         env:
           YT_BASE: http://localhost:8080

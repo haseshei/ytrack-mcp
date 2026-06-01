@@ -556,18 +556,12 @@ export class ToolRegistry {
    */
   private getInvokingMessage(toolName: string): string {
     const messages: Record<string, string> = {
-      searchIssues: "Searching issues...",
-      getIssue: "Fetching issue details...",
-      createIssue: "Creating issue...",
-      updateIssue: "Updating issue...",
-      listProjects: "Loading projects...",
-      getProject: "Fetching project details...",
-      changeIssueState: "Changing issue state...",
+      manageIssues: "Managing issue...",
+      bulkIssues: "Processing bulk issues...",
+      manageProjects: "Managing projects...",
+      manageComments: "Managing comments...",
+      manageArticles: "Managing articles...",
       manageWorkItems: "Managing work items...",
-      getComments: "Loading comments...",
-      addComment: "Adding comment...",
-      getAttachments: "Loading attachments...",
-      getCurrentUser: "Fetching user info..."
     };
     return messages[toolName] || `Executing ${toolName}...`;
   }
@@ -582,18 +576,12 @@ export class ToolRegistry {
    */
   private getInvokedMessage(toolName: string): string {
     const messages: Record<string, string> = {
-      searchIssues: "Found issues",
-      getIssue: "Issue loaded",
-      createIssue: "Issue created",
-      updateIssue: "Issue updated",
-      listProjects: "Projects loaded",
-      getProject: "Project loaded",
-      changeIssueState: "State changed",
+      manageIssues: "Issue operation completed",
+      bulkIssues: "Bulk issue operation completed",
+      manageProjects: "Project operation completed",
+      manageComments: "Comment operation completed",
+      manageArticles: "Article operation completed",
       manageWorkItems: "Work items managed",
-      getComments: "Comments loaded",
-      addComment: "Comment added",
-      getAttachments: "Attachments loaded",
-      getCurrentUser: "User info loaded"
     };
     return messages[toolName] || `${toolName} completed`;
   }
@@ -608,11 +596,9 @@ export class ToolRegistry {
    * @returns true if the tool is read-only, false otherwise
    */
   private isReadOnlyTool(toolName: string): boolean {
-    const readOnlyTools = [
-      'searchIssues', 'getIssue', 'listProjects', 'getProject', 
-      'getComments', 'getAttachments', 'getCurrentUser'
-    ];
-    return readOnlyTools.includes(toolName);
+    // The consolidated tools are action-based and can perform both reads and writes,
+    // so none are universally read-only. readOnlyHint is set per-tool in registration.
+    return false;
   }
 }
 

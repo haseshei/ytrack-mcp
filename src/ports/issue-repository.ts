@@ -14,7 +14,7 @@ export interface BulkUpdateInput {
 
 export interface IIssueRepository {
   // Core CRUD
-  search(query?: string): Promise<YouTrackIssue[]>;
+  search(query?: string, top?: number): Promise<YouTrackIssue[]>;
   get(id: string): Promise<YouTrackIssue>;
   create(projectKey: string, summary: string, fields?: Record<string, unknown>): Promise<YouTrackIssue>;
   update(id: string, fields: Record<string, unknown>): Promise<YouTrackIssue>;

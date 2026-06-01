@@ -29,12 +29,13 @@ const STANDARD_ISSUE_FIELDS = [
 ];
 
 // Core CRUD operations
-export async function searchIssues(query: string = ""): Promise<YouTrackIssue[]> {
+export async function searchIssues(query: string = "", top?: number): Promise<YouTrackIssue[]> {
   try {
-    logger.debug('Searching issues', { query });
-    
+    logger.debug('Searching issues', { query, top });
+
     const fields = client().getStandardFields('issue');
-    const issues = await client().request(`/api/issues?fields=${fields}&query=${encodeURIComponent(query)}`);
+    const topParam = top !== undefined ? `&$top=${top}` : "";
+    const issues = await client().request(`/api/issues?fields=${fields}&query=${encodeURIComponent(query)}${topParam}`);
     
     logger.info(`Found ${issues.length} issues`, { query, count: issues.length });
     

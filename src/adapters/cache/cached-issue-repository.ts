@@ -30,9 +30,9 @@ export class CachedIssueRepository implements IIssueRepository {
 
   // ── Cached search queries ────────────────────────────────────────────────
 
-  async search(query?: string): Promise<YouTrackIssue[]> {
-    const key = `issue:search:${query ?? ""}`;
-    return this.cache.get(key, () => this.inner.search(query));
+  async search(query?: string, top?: number): Promise<YouTrackIssue[]> {
+    const key = `issue:search:${query ?? ""}:${top ?? ""}`;
+    return this.cache.get(key, () => this.inner.search(query, top));
   }
 
   async getRecent(top?: number, days?: number): Promise<YouTrackIssue[]> {

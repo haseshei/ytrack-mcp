@@ -106,22 +106,23 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
 
   describe('Tool Execution', () => {
     it('should execute getCurrentUser tool', async () => {
+      // getCurrentUser is now action:'currentUser' on manageProjects
       const toolCallRequest = {
         jsonrpc: "2.0" as const,
         id: 5,
         method: "tools/call",
         params: {
-          name: "getCurrentUser",
-          arguments: {}
+          name: "manageProjects",
+          arguments: { action: "currentUser" }
         }
       };
 
       const response = await protocolHandler.handleMessage(toolCallRequest);
-      
+
       expect(response.jsonrpc).toBe("2.0");
       expect(response.id).toBe(5);
       expect(response.result).toBeDefined();
-      
+
       // Validate MCP response format
       expect(response.result.content).toBeInstanceOf(Array);
       expect(response.result.isError).toBeDefined();
@@ -187,13 +188,16 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const toolNames = response.result.tools.map((tool: any) => tool.name);
 
+      // The 6 consolidated tools
       const expectedTools = [
-        'searchIssues', 'getIssue', 'createIssue', 'bulkCreateIssues', 'linkIssues', 'createIssuesWithHierarchy',
-        'updateIssue', 'bulkUpdateIssues', 'manageProjects', 'changeIssueState', 'manageWorkItems',
-        'manageComments', 'getAttachments', 'getCurrentUser'
+        'manageIssues',   // replaces createIssue, getIssue, updateIssue, searchIssues, linkIssues, changeIssueState, getAttachments
+        'bulkIssues',     // replaces bulkCreateIssues, bulkUpdateIssues, createIssuesWithHierarchy
+        'manageProjects', // includes currentUser action
+        'manageWorkItems',
+        'manageComments',
+        'manageArticles', // includes setParent/removeParent actions
       ];
 
-      // Check that all expected tools are present
       for (const tool of expectedTools) {
         expect(toolNames).toContain(tool);
       }
@@ -208,10 +212,11 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
       };
 
       const response = await protocolHandler.handleMessage(toolsListRequest);
-      const searchTool = response.result.tools.find((tool: any) => tool.name === 'searchIssues');
-      
+      // Search is the 'search' action on manageIssues
+      const searchTool = response.result.tools.find((tool: any) => tool.name === 'manageIssues');
+
       expect(searchTool).toBeDefined();
-      
+
       const inputSchema = searchTool.inputSchema;
       expect(inputSchema.properties.query).toBeDefined();
       expect(inputSchema.properties.project).toBeDefined();
@@ -244,13 +249,14 @@ describe('MCP Protocol Compliance Tests (Simplified)', () => {
 
   describe('Response Format Compliance', () => {
     it('should return proper MCP response structure', async () => {
+      // getCurrentUser is now action:'currentUser' on manageProjects
       const toolCallRequest = {
         jsonrpc: "2.0" as const,
         id: 11,
         method: "tools/call",
         params: {
-          name: "getCurrentUser",
-          arguments: {}
+          name: "manageProjects",
+          arguments: { action: "currentUser" }
         }
       };
 

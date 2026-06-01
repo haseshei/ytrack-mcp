@@ -420,7 +420,10 @@ export class HTTPTransport extends BaseTransport {
     // Use type annotation to allow all JSONRPC error codes
     let code: number = JSONRPC_ERRORS.SERVER_ERROR;
     
-    if (error instanceof TransportError) {
+    if (error instanceof SyntaxError && (error as any).type === 'entity.parse.failed') {
+      // Express body-parser throws SyntaxError for malformed JSON bodies
+      code = JSONRPC_ERRORS.PARSE_ERROR;
+    } else if (error instanceof TransportError) {
       switch (error.type) {
         case TransportErrorType.INVALID_MESSAGE:
           code = JSONRPC_ERRORS.PARSE_ERROR;

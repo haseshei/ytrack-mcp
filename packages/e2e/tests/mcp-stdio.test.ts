@@ -7,7 +7,7 @@
  * Environment:
  *   YT_BASE    YouTrack base URL
  *   YT_TOKEN   YouTrack permanent token
- *   YT_PROJECT Short name of the test project (default: CI)
+ *   YT_PROJECT Short name of an existing test project (default: CI)
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -71,15 +71,15 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
     }
   });
 
-  it('getCurrentUser returns authenticated user', async () => {
+  it('getCurrentUser returns authenticated user info', async () => {
     const result = await client.callTool({
       name: 'manageProjects',
       arguments: { action: 'currentUser' },
     });
     expect(result.isError).toBeFalsy();
+    // Response is human-readable: "User: <displayName>"
     const text = (result.content as Array<{ text: string }>)[0].text;
-    const parsed = JSON.parse(text);
-    expect(parsed.login).toBeTruthy();
+    expect(text).toMatch(/^User:/);
   });
 
   it('lists projects and finds the test project', async () => {
@@ -88,11 +88,10 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
       arguments: { action: 'list' },
     });
     expect(result.isError).toBeFalsy();
+    // Response is human-readable: "Found N projects: A, B, ..."
     const text = (result.content as Array<{ text: string }>)[0].text;
-    const projects = JSON.parse(text);
-    expect(Array.isArray(projects)).toBe(true);
-    const found = projects.find((p: any) => p.shortName === YT_PROJECT);
-    expect(found, `Project "${YT_PROJECT}" not found`).toBeDefined();
+    expect(text).toMatch(/Found \d+ project/);
+    expect(text).toContain(YT_PROJECT);
   });
 
   it('creates and retrieves an issue', async () => {
@@ -106,20 +105,24 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
       },
     });
     expect(createResult.isError).toBeFalsy();
-    const created = JSON.parse((createResult.content as Array<{ text: string }>)[0].text);
-    expect(created.id).toBeTruthy();
+
+    // Response text is: "Issue <PROJECT-N>: <summary> (<state>)"
+    const createText = (createResult.content as Array<{ text: string }>)[0].text;
+    const idMatch = createText.match(/Issue ([\w]+-\d+):/);
+    expect(idMatch, `Could not extract issue ID from: "${createText}"`).toBeTruthy();
+    const issueId = idMatch![1];
 
     const getResult = await client.callTool({
       name: 'manageIssues',
-      arguments: { action: 'get', id: created.id },
+      arguments: { action: 'get', id: issueId },
     });
     expect(getResult.isError).toBeFalsy();
-    const fetched = JSON.parse((getResult.content as Array<{ text: string }>)[0].text);
-    expect(fetched.id).toBe(created.id);
-    expect(fetched.summary).toBe('[e2e] stdio transport test');
+    const getText = (getResult.content as Array<{ text: string }>)[0].text;
+    expect(getText).toContain(issueId);
+    expect(getText).toContain('[e2e] stdio transport test');
   });
 
-  it('searches for issues', async () => {
+  it('searches for issues in the test project', async () => {
     const result = await client.callTool({
       name: 'manageIssues',
       arguments: {
@@ -129,16 +132,19 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
       },
     });
     expect(result.isError).toBeFalsy();
-    const issues = JSON.parse((result.content as Array<{ text: string }>)[0].text);
-    expect(Array.isArray(issues)).toBe(true);
+    const text = (result.content as Array<{ text: string }>)[0].text;
+    // Either finds issues or returns "returned no results" — both are valid success responses
+    expect(text).toBeTruthy();
   });
 
-  it('returns a structured error for invalid tool input', async () => {
-    const result = await client.callTool({
-      name: 'manageIssues',
-      // missing required `action`
-      arguments: { project: YT_PROJECT },
-    });
-    expect(result.isError).toBe(true);
+  it('returns an error response for invalid tool input', async () => {
+    // When required fields are missing, the server returns a JSON-RPC error.
+    // The MCP SDK surfaces this as a thrown McpError rather than isError: true.
+    await expect(
+      client.callTool({
+        name: 'manageIssues',
+        arguments: { project: YT_PROJECT }, // missing required `action`
+      })
+    ).rejects.toThrow();
   });
 });

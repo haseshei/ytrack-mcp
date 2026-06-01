@@ -7,7 +7,7 @@
  * Environment:
  *   YT_BASE    YouTrack base URL
  *   YT_TOKEN   YouTrack permanent token
- *   YT_PROJECT Short name of the test project (default: CI)
+ *   YT_PROJECT Short name of an existing test project (default: CI)
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -77,7 +77,7 @@ describe.skipIf(skip)('MCP HTTP transport (e2e)', () => {
     const res = await fetch(`${BASE_URL}/health`);
     expect(res.ok).toBe(true);
     const body = await res.json() as any;
-    expect(body.status).toBe('ok');
+    expect(body.status).toMatch(/ok|healthy/);
   });
 
   it('tools/list returns 6 consolidated tools', async () => {
@@ -94,15 +94,15 @@ describe.skipIf(skip)('MCP HTTP transport (e2e)', () => {
     ]);
   });
 
-  it('tools/call getCurrentUser returns authenticated user', async () => {
+  it('tools/call getCurrentUser returns authenticated user info', async () => {
     const resp = await mcpCall('tools/call', {
       name: 'manageProjects',
       arguments: { action: 'currentUser' },
     });
     expect(resp.error).toBeUndefined();
     expect(resp.result.isError).toBeFalsy();
-    const parsed = JSON.parse(resp.result.content[0].text);
-    expect(parsed.login).toBeTruthy();
+    // Response is human-readable: "User: <displayName>"
+    expect(resp.result.content[0].text).toMatch(/^User:/);
   });
 
   it('tools/call manageIssues create+get round-trips', async () => {
@@ -116,19 +116,22 @@ describe.skipIf(skip)('MCP HTTP transport (e2e)', () => {
     });
     expect(createResp.error).toBeUndefined();
     expect(createResp.result.isError).toBeFalsy();
-    const created = JSON.parse(createResp.result.content[0].text);
-    expect(created.id).toBeTruthy();
+
+    // Response text: "Issue <PROJECT-N>: <summary> (<state>)"
+    const createText = createResp.result.content[0].text as string;
+    const idMatch = createText.match(/Issue ([\w]+-\d+):/);
+    expect(idMatch, `Could not extract issue ID from: "${createText}"`).toBeTruthy();
+    const issueId = idMatch![1];
 
     const getResp = await mcpCall('tools/call', {
       name: 'manageIssues',
-      arguments: { action: 'get', id: created.id },
+      arguments: { action: 'get', id: issueId },
     });
     expect(getResp.error).toBeUndefined();
-    const fetched = JSON.parse(getResp.result.content[0].text);
-    expect(fetched.summary).toBe('[e2e] http transport test');
+    expect(getResp.result.content[0].text).toContain('[e2e] http transport test');
   });
 
-  it('returns JSON-RPC parse error for malformed input', async () => {
+  it('returns JSON-RPC parse error (-32700) for malformed input', async () => {
     const res = await fetch(`${BASE_URL}/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

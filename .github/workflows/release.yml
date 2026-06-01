@@ -39,12 +39,16 @@ jobs:
 
       - name: Provision YouTrack
         run: |
+          set +e
           node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts > /tmp/yt_env.txt
+          TSX_EXIT=$?
+          echo "tsx exit code: $TSX_EXIT"
+          echo "--- stdout ---"
+          cat /tmp/yt_env.txt
+          echo "--- end stdout ---"
+          set -e
+          [ "$TSX_EXIT" -eq 0 ] || exit $TSX_EXIT
           grep -E '^[A-Z_][A-Z0-9_]*=.+' /tmp/yt_env.txt >> "$GITHUB_ENV"
-
-      - name: Dump provisioning output
-        if: failure()
-        run: cat /tmp/yt_env.txt 2>/dev/null || echo "(no output file)"
         env:
           YT_BASE: http://localhost:8080
           YT_CONTAINER: youtrack

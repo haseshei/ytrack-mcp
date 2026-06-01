@@ -34,24 +34,6 @@ import { CachedProjectRepository } from "./adapters/cache/cached-project-reposit
 assertEnv("YT_BASE");
 assertEnv("YT_TOKEN");
 
-// Create resource directories if they don't exist
-import fs from "node:fs";
-const REPO_ROOT = process.env.RESOURCE_REPO || "/data/repo";
-const DOCS_ROOT = process.env.RESOURCE_DOCS || "/data/docs";
-
-try {
-  if (!fs.existsSync(REPO_ROOT)) {
-    fs.mkdirSync(REPO_ROOT, { recursive: true });
-    console.error(`Created resource directory: ${REPO_ROOT}`);
-  }
-  if (!fs.existsSync(DOCS_ROOT)) {
-    fs.mkdirSync(DOCS_ROOT, { recursive: true });
-    console.error(`Created resource directory: ${DOCS_ROOT}`);
-  }
-} catch (e) {
-  console.error(`Warning: Could not create resource directories:`, e);
-}
-
 // Configuration from environment variables
 const STDIO_ENABLED = process.env.STDIO_ENABLED !== "false"; // Default: enabled
 const HTTP_ENABLED = process.env.HTTP_ENABLED !== "false";   // Default: enabled
@@ -67,6 +49,7 @@ class MultiTransportMCPServer {
   private protocolHandler: MCPProtocolHandler;
   private shutdownHandlers: Array<() => Promise<void>> = [];
   private logger: ReturnType<typeof createLogger>;
+  private connectionPool?: ConnectionPool;
   
   constructor() {
     // Create logger for server component
@@ -100,8 +83,8 @@ class MultiTransportMCPServer {
       validateAndLogBulkUpdateConfig(BULK_UPDATE_CONFIG);
 
       // Initialise connection pool and wire it into the YouTrack client
-      const connectionPool = new ConnectionPool();
-      getYouTrackClient(undefined, connectionPool);
+      this.connectionPool = new ConnectionPool();
+      getYouTrackClient(undefined, this.connectionPool);
       this.logger.info("Connection pool initialised");
 
       // Build and register the repository container.
@@ -160,6 +143,9 @@ class MultiTransportMCPServer {
       for (const handler of this.shutdownHandlers) {
         await handler();
       }
+
+      // Shut down connection pool
+      await this.connectionPool?.shutdown();
 
       // Destroy metadata cache — cancels the cleanup interval timer
       getMetadataCache().destroy();

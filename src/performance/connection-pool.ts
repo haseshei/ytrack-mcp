@@ -195,12 +195,15 @@ export class ConnectionPool implements IConnectionPool {
    */
   release(connection: PooledConnection): void {
     this.totalReleased++;
-    
+
     const pooledConnection = this.connections.get(connection.id);
     if (pooledConnection) {
       pooledConnection.inUse = false;
       pooledConnection.lastUsed = Date.now();
       pooledConnection.requestCount++;
+    } else {
+      // temporary overflow connection — close immediately
+      connection.agent.close();
     }
   }
   

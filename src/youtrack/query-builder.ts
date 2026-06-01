@@ -43,7 +43,7 @@ export class YouTrackQueryBuilder {
 
   // Assignment filters
   assignedTo(user: string): this {
-    this.conditions.push(`assignee: ${user}`);
+    this.conditions.push(`assignee: "${escapeQueryString(user)}"`);
     return this;
   }
 
@@ -96,7 +96,8 @@ export class YouTrackQueryBuilder {
 
   // Custom field filters
   withCustomField(fieldName: string, value: string): this {
-    this.conditions.push(`${fieldName}: ${value}`);
+    const escapedName = fieldName.includes(' ') ? `{${fieldName}}` : fieldName;
+    this.conditions.push(`${escapedName}: "${escapeQueryString(value)}"`);
     return this;
   }
 

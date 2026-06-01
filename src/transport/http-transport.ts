@@ -357,11 +357,11 @@ export class HTTPTransport extends BaseTransport {
   
   private getConnectionId(req: Request): string {
     // Generate unique connection ID based on request
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     const userAgent = req.get('User-Agent') || 'unknown';
     return `http-${++this.connectionCounter}-${ip}-${Date.now()}`;
   }
-  
+
   private trackConnection(req: Request, connectionId: string): void {
     if (!this.connections.has(connectionId)) {
       const connectionInfo: ConnectionInfo = {
@@ -370,7 +370,7 @@ export class HTTPTransport extends BaseTransport {
         connectedAt: new Date(),
         lastActivity: new Date(),
         metadata: {
-          ip: req.ip || req.connection.remoteAddress,
+          ip: req.ip || req.socket?.remoteAddress,
           userAgent: req.get('User-Agent'),
           method: req.method,
           url: req.url

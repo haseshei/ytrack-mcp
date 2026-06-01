@@ -4,10 +4,5 @@
   "private": true,
   "workspaces": [
     "packages/*"
-  ],
-  "scripts": {
-    "build": "npm run build --workspace=packages/server",
-    "test": "npm run test --workspace=packages/server",
-    "test:e2e": "npm run test --workspace=packages/e2e"
-  }
+  ]
 }

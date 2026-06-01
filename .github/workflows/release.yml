@@ -33,8 +33,7 @@ jobs:
             --name youtrack \
             -p 8080:8080 \
             -v youtrack-data:/opt/youtrack/data \
-            jetbrains/youtrack:2024.3 \
-            --base-url=http://localhost:8080
+            jetbrains/youtrack:2024.3.55417
 
       - name: Provision YouTrack
         run: |

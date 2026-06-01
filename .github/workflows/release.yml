@@ -39,16 +39,21 @@ jobs:
 
       - name: Provision YouTrack
         run: |
-          echo "YT_TOKEN pre-set: $([ -n "${YT_TOKEN:-}" ] && echo YES || echo no)"
-          echo "node: $(node --version)"
-          echo "tsx: $(node_modules/.bin/tsx --version 2>&1)"
           set +e
-          node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts > /tmp/yt_env.txt
+          node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts \
+            1>/tmp/yt_stdout.txt 2>/tmp/yt_stderr.txt
           TSX_EXIT=$?
-          echo "tsx exit: $TSX_EXIT | stdout lines: $(wc -l < /tmp/yt_env.txt)"
+          echo "tsx exit: $TSX_EXIT"
+          echo "stdout bytes: $(wc -c < /tmp/yt_stdout.txt)"
+          echo "stderr bytes: $(wc -c < /tmp/yt_stderr.txt)"
+          echo "=== stderr ==="
+          cat /tmp/yt_stderr.txt
+          echo "=== stdout ==="
+          cat /tmp/yt_stdout.txt
+          echo "=== end ==="
           set -e
           [ "$TSX_EXIT" -eq 0 ] || exit $TSX_EXIT
-          grep -E '^[A-Z_][A-Z0-9_]*=.+' /tmp/yt_env.txt >> "$GITHUB_ENV"
+          grep -E '^[A-Z_][A-Z0-9_]*=.+' /tmp/yt_stdout.txt >> "$GITHUB_ENV"
         env:
           YT_BASE: http://localhost:8080
           YT_CONTAINER: youtrack

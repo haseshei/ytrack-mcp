@@ -179,7 +179,7 @@ describe('HTTP Transport Basic Tests', () => {
       
       const result = await response.json();
       expect(result.error).toBeDefined();
-      expect(result.error.code).toBe(-32000); // Server error (actual implementation)
+      expect(result.error.code).toBe(-32700); // Parse error for malformed JSON body
     });
   });
 

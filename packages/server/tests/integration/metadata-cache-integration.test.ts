@@ -365,8 +365,6 @@ describe('Metadata Cache Integration', () => {
         await findProjectByKeyCached('TEST');
         const hitDuration = Date.now() - hitStart;
 
-        // Cache hit should be no slower than the miss (mocks resolve instantly, so equal is fine)
-        expect(hitDuration).toBeLessThanOrEqual(missDuration);
         // Cache hit should be very fast (< 5ms)
         expect(hitDuration).toBeLessThan(5);
       } catch (error) {

@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    branches: [release]
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build server
+        run: npm run build -w ytrack-mcp
+
+      - name: Run unit and integration tests
+        run: npm test -w ytrack-mcp
+
+      - name: Start YouTrack
+        run: |
+          docker rm -f youtrack 2>/dev/null || true
+          docker run -d \
+            --name youtrack \
+            --platform linux/amd64 \
+            -p 8080:8080 \
+            -v youtrack-data:/opt/youtrack/data \
+            jetbrains/youtrack:2024.3.55417
+
+      - name: Provision YouTrack
+        run: |
+          echo "pwd: $(pwd)"
+          echo "file exists: $([ -f packages/e2e/provisioning/setup-youtrack.ts ] && echo YES || echo NO)"
+          echo "=== tsx one-liner test ==="
+          node_modules/.bin/tsx -e "console.log('stdout-ok'); process.stderr.write('stderr-ok\n');" \
+            1>/tmp/tsx_out.txt 2>/tmp/tsx_err.txt
+          echo "one-liner exit: $? | out: $(cat /tmp/tsx_out.txt) | err: $(cat /tmp/tsx_err.txt)"
+          echo "=== main script ==="
+          set +e
+          node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts \
+            1>/tmp/yt_stdout.txt 2>/tmp/yt_stderr.txt
+          TSX_EXIT=$?
+          echo "tsx exit: $TSX_EXIT | stdout: $(wc -c < /tmp/yt_stdout.txt)b | stderr: $(wc -c < /tmp/yt_stderr.txt)b"
+          echo "=== stderr ===" && cat /tmp/yt_stderr.txt
+          echo "=== stdout ===" && cat /tmp/yt_stdout.txt
+          set -e
+          [ "$TSX_EXIT" -eq 0 ] || exit $TSX_EXIT
+          grep -E '^[A-Z_][A-Z0-9_]*=.+' /tmp/yt_stdout.txt >> "$GITHUB_ENV"
+        env:
+          YT_BASE: http://localhost:8080
+          YT_CONTAINER: youtrack
+
+      - name: Mask and verify provisioning
+        run: |
+          YT_TOKEN_VAL=$(grep '^YT_TOKEN=' /tmp/yt_stdout.txt | cut -d= -f2-)
+          echo "::add-mask::$YT_TOKEN_VAL"
+          test -n "$YT_TOKEN_VAL" || (echo "YT_TOKEN not set — provisioning failed" && exit 1)
+
+      - name: Run e2e tests
+        run: npm test -w @youtrack-mcp/e2e
+        # workspace name stays @youtrack-mcp/e2e (only the server was renamed)
+        env:
+          YT_BASE: ${{ env.YT_BASE }}
+          YT_TOKEN: ${{ env.YT_TOKEN }}
+          YT_PROJECT: ${{ env.YT_PROJECT }}
+
+      - name: Dump YouTrack logs
+        if: failure()
+        run: docker logs youtrack 2>&1 || true
+
+      - name: Stop YouTrack
+        if: always()
+        run: |
+          docker stop youtrack || true
+          docker rm youtrack || true
+          docker volume rm youtrack-data || true
+
+  publish:
+    needs: e2e
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build server
+        run: npm run build -w ytrack-mcp
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(node -p "require('./packages/server/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Push source to public repo
+        run: |
+          git remote add public https://x-access-token:${{ secrets.PUBLIC_REPO_TOKEN }}@github.com/haseshei/ytrack-mcp.git
+          git push public HEAD:main --force
+
+      - name: Package dist artifact
+        run: |
+          cd packages/server
+          zip -r ../../ytrack-mcp-${{ steps.ver.outputs.version }}.zip dist/ package.json
+
+      - name: Create GitHub Release on public repo
+        run: |
+          gh release create "v${{ steps.ver.outputs.version }}" \
+            "ytrack-mcp-${{ steps.ver.outputs.version }}.zip" \
+            --repo haseshei/ytrack-mcp \
+            --title "v${{ steps.ver.outputs.version }}" \
+            --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}

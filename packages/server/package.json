@@ -1,9 +1,9 @@
 {
-  "name": "@youtrack-mcp/server",
+  "name": "ytrack-mcp",
   "version": "0.1.0",
   "type": "module",
   "bin": {
-    "youtrack-mcp": "dist/mcp-multi-transport-server.js"
+    "ytrack-mcp": "dist/mcp-multi-transport-server.js"
   },
   "scripts": {
     "build": "tsc -p .",

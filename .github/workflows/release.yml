@@ -68,3 +68,48 @@ jobs:
           docker stop youtrack || true
           docker rm youtrack || true
           docker volume rm youtrack-data || true
+
+  publish:
+    needs: e2e
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build server
+        run: npm run build -w ytrack-mcp
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(node -p "require('./packages/server/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Push source to public repo
+        run: |
+          git remote add public https://x-access-token:${{ secrets.PUBLIC_REPO_TOKEN }}@github.com/haseshei/ytrack-mcp.git
+          git push public HEAD:main --force
+
+      - name: Package dist artifact
+        run: |
+          cd packages/server
+          zip -r ../../ytrack-mcp-${{ steps.ver.outputs.version }}.zip dist/ package.json
+
+      - name: Create GitHub Release on public repo
+        run: |
+          gh release create "v${{ steps.ver.outputs.version }}" \
+            "ytrack-mcp-${{ steps.ver.outputs.version }}.zip" \
+            --repo haseshei/ytrack-mcp \
+            --title "v${{ steps.ver.outputs.version }}" \
+            --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}

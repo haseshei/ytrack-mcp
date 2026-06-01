@@ -15,7 +15,8 @@ This server lets AI assistants (like Claude in Kiro IDE or ChatGPT) interact wit
 cat > .env << EOF
 YT_BASE=https://your-youtrack-instance.com
 YT_TOKEN=perm:your-permanent-token
-MCP_MODE=http
+HTTP_ENABLED=true
+STDIO_ENABLED=false
 HTTP_PORT=3333
 EOF
 
@@ -46,12 +47,12 @@ npm start
 The server starts with stdio transport by default (for Kiro IDE). For ChatGPT or other HTTP clients, use:
 
 ```bash
-MCP_MODE=http HTTP_PORT=3333 npm start
+HTTP_ENABLED=true STDIO_ENABLED=false HTTP_PORT=3333 npm start
 ```
 
 ## Features
 
-- **12 Consolidated Tools**: Issue creation/management, project operations, time tracking, workflow state changes, and article management
+- **16 Consolidated Tools**: Issue creation/management, project operations, time tracking, workflow state changes, and article management
 - **Multi-Transport**: Concurrent stdio (Kiro) and HTTP (ChatGPT) support
 - **Automatic Retries**: Exponential backoff with jitter for transient failures
 - **Structured Logging**: JSON-formatted logs with configurable levels
@@ -69,10 +70,15 @@ MCP_MODE=http HTTP_PORT=3333 npm start
 - `updateIssue` - Update issue fields
 - `bulkUpdateIssues` - Update multiple issues at once
 - `changeIssueState` - Change workflow state and assignee
+- `manageComments` - Add, update, and delete issue comments
+- `getAttachments` - List and download issue attachments
 
 ### Project & Time Tracking
 - `manageProjects` - List, get, create, and assess projects
 - `manageWorkItems` - Add, get, update, delete, and total time entries
+
+### User
+- `getCurrentUser` - Get the currently authenticated user's profile
 
 ### Knowledge Base
 - `manageArticles` - Create, read, update, delete articles with hierarchy support
@@ -91,7 +97,8 @@ YT_TOKEN=perm:your-permanent-token
 
 ```bash
 # Transport
-MCP_MODE=stdio              # stdio, http, or both (default: stdio)
+STDIO_ENABLED=true          # Enable stdio transport (default: true)
+HTTP_ENABLED=false          # Enable HTTP transport (default: false)
 HTTP_PORT=3000              # HTTP server port (default: 3000)
 HTTP_HOST=0.0.0.0           # HTTP server host (default: 0.0.0.0)
 
@@ -107,9 +114,36 @@ See [Configuration Guide](docs/BULK_UPDATE_CONFIGURATION.md) for advanced option
 
 ## Documentation
 
+- [Multi-Transport Setup Guide](docs/MULTI_TRANSPORT_SETUP.md) - Configuring stdio and HTTP transports
+- [Architecture Decision Records](docs/adr/) - Design decisions and rationale
 - [Bulk Update Performance Guide](docs/BULK_UPDATE_PERFORMANCE.md) - Optimization strategies for large-scale updates
 - [Configuration Guide](docs/BULK_UPDATE_CONFIGURATION.md) - Detailed configuration options
 - [Troubleshooting Guide](docs/BULK_UPDATE_TROUBLESHOOTING.md) - Common issues and solutions
+
+## Claude Desktop / Claude Code Setup
+
+To use this server with Claude Desktop or Claude Code, add it to your MCP config.
+
+**Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS):
+
+```json
+{
+  "mcpServers": {
+    "youtrack": {
+      "command": "node",
+      "args": ["/path/to/dist/mcp-multi-transport-server.js"],
+      "env": {
+        "YT_BASE": "https://your-instance.youtrack.cloud",
+        "YT_TOKEN": "perm_your_token"
+      }
+    }
+  }
+}
+```
+
+**Claude Code** (`.claude/settings.json` in your project, or `~/.claude/settings.json` globally): add the same `mcpServers` block under the `"mcpServers"` key.
+
+After editing, restart Claude Desktop (or reload the window in Claude Code) to pick up the new server.
 
 ## Development
 
@@ -132,6 +166,9 @@ src/
 ├── logging/             # Structured logging
 ├── transport/           # MCP transport layer (stdio/HTTP)
 ├── tools/               # MCP tool implementations
+├── ports/               # Outbound port interfaces (repository contracts)
+├── adapters/            # YouTrack and cache adapter implementations
+├── performance/         # Connection pooling and metadata cache
 ├── youtrack/            # YouTrack API client with retry logic
 └── mcp-multi-transport-server.ts
 ```
@@ -188,7 +225,7 @@ BULK_UPDATE_MAX_CONCURRENT=5 npm start
 
 ```bash
 # Test stdio
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | npm run mcp-stdio
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | npm run start:stdio
 
 # Test HTTP
 curl -X POST http://localhost:3000/mcp \

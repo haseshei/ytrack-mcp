@@ -1,6 +1,6 @@
 # YouTrack MCP Server — Improvement Plan
 
-Master index of all planned and completed improvements identified by the four-agent code review (May 2026).
+Master index of improvements implemented across phases 1–3.
 
 ---
 
@@ -32,7 +32,7 @@ Master index of all planned and completed improvements identified by the four-ag
 | 3.2 | YouTrack adapter implementations | `src/adapters/youtrack/*.ts` | ✅ Done |
 | 3.3 | Cache decorator adapters | `src/adapters/cache/*.ts` | ✅ Done |
 | 3.4 | Wire repositories at startup | `src/mcp-multi-transport-server.ts` | ✅ Done |
-| 3.5 | Migrate tool implementations to use injected repositories | `src/tools/**` | ✅ Done |
+| 3.5 | Migrate tool implementations to use injected repositories | `src/tools/**` | 🔄 Partial — 10 of 16 tools migrated; 6 remaining (`bulkUpdateIssues`, `linkIssues`, `manageComments`, `getAttachments`, `changeIssueState`, `getCurrentUser`) |
 
 ---
 

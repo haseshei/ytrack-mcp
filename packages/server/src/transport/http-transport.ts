@@ -356,10 +356,12 @@ export class HTTPTransport extends BaseTransport {
   }
   
   private getConnectionId(req: Request): string {
-    // Generate unique connection ID based on request
-    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-    const userAgent = req.get('User-Agent') || 'unknown';
-    return `http-${++this.connectionCounter}-${ip}-${Date.now()}`;
+    // Cache the ID on the request so repeated calls (normal path + error handler) return the same ID
+    if (!(req as any)._connectionId) {
+      const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+      (req as any)._connectionId = `http-${++this.connectionCounter}-${ip}-${Date.now()}`;
+    }
+    return (req as any)._connectionId;
   }
 
   private trackConnection(req: Request, connectionId: string): void {

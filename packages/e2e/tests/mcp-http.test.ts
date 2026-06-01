@@ -69,9 +69,14 @@ describe.skipIf(skip)('MCP HTTP transport (e2e)', () => {
     await waitForHttp();
   }, 30000);
 
-  afterAll(() => {
-    server?.kill();
-  });
+  afterAll(
+    () =>
+      new Promise<void>(resolve => {
+        if (!server) return resolve();
+        server.once('exit', resolve);
+        server.kill();
+      })
+  );
 
   it('health endpoint returns ok', async () => {
     const res = await fetch(`${BASE_URL}/health`);

@@ -16,7 +16,7 @@
  * wizard setup and only ensures the test project exists.
  */
 
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { fetch } from 'undici';
 
 const BASE = (process.env.YT_BASE ?? 'http://localhost:8080').replace(/\/$/, '');
@@ -36,6 +36,13 @@ function basicAuthHeader(): string {
   return 'Basic ' + Buffer.from(`${ADMIN_LOGIN}:${ADMIN_PASSWORD}`).toString('base64');
 }
 
+class YtApiError extends Error {
+  constructor(message: string, public readonly statusCode: number) {
+    super(message);
+    this.name = 'YtApiError';
+  }
+}
+
 // ── wizard phase ──────────────────────────────────────────────────────────────
 
 /**
@@ -48,13 +55,25 @@ async function waitForWizardToken(maxMs = 300_000): Promise<string> {
   const deadline = Date.now() + maxMs;
   while (Date.now() < deadline) {
     try {
-      const token = execSync(`docker exec ${CONTAINER} cat ${WIZARD_TOKEN_PATH}`, {
+      const token = execFileSync('docker', ['exec', CONTAINER, 'cat', WIZARD_TOKEN_PATH], {
         timeout: 5000,
       })
         .toString()
         .trim();
       if (token) return token;
-    } catch {}
+    } catch (e: any) {
+      // Re-throw immediately for structural failures — no point retrying
+      if (e.code === 'ENOENT') {
+        throw new Error('docker binary not found. Is Docker installed and on PATH?');
+      }
+      const stderr = (e.stderr?.toString() ?? '') + (e.message ?? '');
+      if (stderr.includes('No such container') || stderr.includes('is not running')) {
+        throw new Error(
+          `Container "${CONTAINER}" is not running. Start it before provisioning.`
+        );
+      }
+      // Otherwise: file not yet written — keep polling
+    }
     await sleep(3000);
     process.stderr.write('.');
   }
@@ -66,7 +85,11 @@ async function wizardGet<T = any>(path: string, wizardToken: string): Promise<T>
   const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
   const text = await res.text();
   if (!res.ok) throw new Error(`Wizard GET ${path} → ${res.status}: ${text.slice(0, 200)}`);
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Wizard GET ${path}: non-JSON response: ${text.slice(0, 200)}`);
+  }
 }
 
 async function wizardPost(path: string, wizardToken: string, body: object): Promise<any> {
@@ -127,7 +150,9 @@ async function completeWizard(wizardToken: string): Promise<void> {
     // Verify the step is now marked complete
     const updated = await wizardGet<Step[]>('wizard/steps', wizardToken);
     if (!updated.find(s => s.id === 'hub-settings')?.completed) {
-      throw new Error('Hub-settings step did not complete after POST. Wizard API may not be fully ready.');
+      throw new Error(
+        'Hub-settings step did not complete after POST. Wizard API may not be fully ready.'
+      );
     }
   } else {
     process.stderr.write('Hub settings already configured.\n');
@@ -143,18 +168,40 @@ async function completeWizard(wizardToken: string): Promise<void> {
 async function waitForReady(maxMs = 300_000): Promise<void> {
   const deadline = Date.now() + maxMs;
   let lastStatus = 0;
+  let lastError = '';
   while (Date.now() < deadline) {
     try {
       const r = await fetch(`${BASE}/api/config`, { signal: AbortSignal.timeout(5000) });
       lastStatus = r.status;
       if (r.status === 200) return;
-    } catch {}
+    } catch (e: any) {
+      lastError = e.message;
+    }
     await sleep(3000);
     process.stderr.write('.');
   }
-  throw new Error(
-    `YouTrack did not become ready within ${maxMs / 1000}s. Last HTTP status: ${lastStatus}`
-  );
+  const detail = lastStatus ? `Last HTTP status: ${lastStatus}` : `Last error: ${lastError}`;
+  throw new Error(`YouTrack did not become ready within ${maxMs / 1000}s. ${detail}`);
+}
+
+/**
+ * Waits until the Hub REST API is accepting requests after YouTrack startup.
+ * Hub typically needs 10–30s after /api/config returns 200.
+ */
+async function waitForHub(maxMs = 90_000): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  let lastError = '';
+  while (Date.now() < deadline) {
+    try {
+      await hubRequest('/users/me?fields=id');
+      return;
+    } catch (e: any) {
+      lastError = e.message;
+    }
+    await sleep(5000);
+    process.stderr.write('.');
+  }
+  throw new Error(`Hub API did not become ready within ${maxMs / 1000}s. Last error: ${lastError}`);
 }
 
 // ── Hub API (admin Basic auth) ─────────────────────────────────────────────────
@@ -174,7 +221,8 @@ async function hubRequest<T = any>(
     signal: AbortSignal.timeout(15000),
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`Hub API ${options.method ?? 'GET'} ${path} → ${res.status}: ${text}`);
+  if (!res.ok)
+    throw new Error(`Hub API ${options.method ?? 'GET'} ${path} → ${res.status}: ${text}`);
   return JSON.parse(text) as T;
 }
 
@@ -200,18 +248,28 @@ async function findYouTrackServiceId(): Promise<string> {
 }
 
 async function createPermanentToken(userId: string, ytServiceId: string): Promise<string> {
+  const TOKEN_NAME = 'ci-e2e-token';
+
+  // Reuse the token from a previous run if it still exists (safe on retries)
+  type TokensResp = { permanenttokens: Array<{ id: string; name: string; token?: string }> };
+  const existing = await hubRequest<TokensResp>(
+    `/users/${userId}/permanenttokens?fields=id,name,token&$top=-1`
+  );
+  const prev = existing.permanenttokens?.find(t => t.name === TOKEN_NAME);
+  if (prev?.token) {
+    process.stderr.write(`Reusing existing permanent token "${TOKEN_NAME}".\n`);
+    return prev.token;
+  }
+
   process.stderr.write('Creating permanent YouTrack token...\n');
   // Hub uses lowercase "permanenttokens" (not "permanentTokens")
-  const resp = await hubRequest<{ token: string }>(
-    `/users/${userId}/permanenttokens`,
-    {
-      method: 'POST',
-      body: {
-        name: `ci-e2e-${Date.now()}`,
-        scope: [{ id: ytServiceId }],
-      },
-    }
-  );
+  const resp = await hubRequest<{ token: string }>(`/users/${userId}/permanenttokens`, {
+    method: 'POST',
+    body: {
+      name: TOKEN_NAME,
+      scope: [{ id: ytServiceId }],
+    },
+  });
   if (!resp.token) throw new Error(`Hub returned no token. Response: ${JSON.stringify(resp)}`);
   return resp.token;
 }
@@ -235,7 +293,10 @@ async function ytRequest<T = any>(
   });
   const text = await res.text();
   if (!res.ok)
-    throw new Error(`YouTrack API ${options.method ?? 'GET'} ${path} → ${res.status}: ${text}`);
+    throw new YtApiError(
+      `YouTrack API ${options.method ?? 'GET'} ${path} → ${res.status}: ${text}`,
+      res.status
+    );
   return JSON.parse(text) as T;
 }
 
@@ -245,7 +306,11 @@ async function ensureTestProject(ytToken: string): Promise<void> {
     process.stderr.write(`Project "${PROJECT_SHORT}" already exists.\n`);
     return;
   } catch (e: any) {
-    if (!e.message.includes('404') && !e.message.includes('Not Found')) throw e;
+    if (e instanceof YtApiError && e.statusCode === 404) {
+      // Project doesn't exist yet — fall through to create it
+    } else {
+      throw e;
+    }
   }
 
   const me = await ytRequest<{ id: string; login: string }>('/users/me?fields=id,login', ytToken);
@@ -295,7 +360,10 @@ async function main() {
       process.stderr.write(`YouTrack already installed at ${BASE}.\n`);
     }
 
-    // Bootstrap via Hub API using admin credentials set during wizard
+    // Hub is a separate service that may need extra time after YouTrack reports ready
+    process.stderr.write('Waiting for Hub API...\n');
+    await waitForHub();
+
     const userId = await getAdminUserId();
     const ytServiceId = await findYouTrackServiceId();
     ytToken = await createPermanentToken(userId, ytServiceId);

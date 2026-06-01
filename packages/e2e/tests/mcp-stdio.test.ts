@@ -48,6 +48,7 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
 
   afterAll(async () => {
     await client?.close();
+    await transport?.close();
   });
 
   it('lists the 6 consolidated tools', async () => {
@@ -133,8 +134,9 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
     });
     expect(result.isError).toBeFalsy();
     const text = (result.content as Array<{ text: string }>)[0].text;
-    // Either finds issues or returns "returned no results" — both are valid success responses
-    expect(text).toBeTruthy();
+    // The create test already inserted an issue, so search must return at least one result.
+    // Response format: "Found N issues: ID1, ID2, ..." or "Issue ID: summary (state)"
+    expect(text).toMatch(/Found \d+ issues?:|Issue [A-Z0-9]+-\d+:/);
   });
 
   it('returns an error response for invalid tool input', async () => {

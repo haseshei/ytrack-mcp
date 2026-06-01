@@ -29,18 +29,27 @@ jobs:
 
       - name: Start YouTrack
         run: |
+          docker rm -f youtrack 2>/dev/null || true
           docker run -d \
             --name youtrack \
+            --platform linux/amd64 \
             -p 8080:8080 \
             -v youtrack-data:/opt/youtrack/data \
             jetbrains/youtrack:2024.3.55417
 
       - name: Provision YouTrack
         run: |
-          npm run provision -w @youtrack-mcp/e2e >> "$GITHUB_ENV"
+          npm run provision -w @youtrack-mcp/e2e > /tmp/yt_env.txt
+          cat /tmp/yt_env.txt >> "$GITHUB_ENV"
         env:
           YT_BASE: http://localhost:8080
           YT_CONTAINER: youtrack
+
+      - name: Mask and verify provisioning
+        run: |
+          YT_TOKEN_VAL=$(grep '^YT_TOKEN=' /tmp/yt_env.txt | cut -d= -f2-)
+          echo "::add-mask::$YT_TOKEN_VAL"
+          test -n "$YT_TOKEN_VAL" || (echo "YT_TOKEN not set — provisioning failed" && exit 1)
 
       - name: Run e2e tests
         run: npm test -w @youtrack-mcp/e2e
@@ -49,6 +58,13 @@ jobs:
           YT_TOKEN: ${{ env.YT_TOKEN }}
           YT_PROJECT: ${{ env.YT_PROJECT }}
 
+      - name: Dump YouTrack logs
+        if: failure()
+        run: docker logs youtrack 2>&1 || true
+
       - name: Stop YouTrack
         if: always()
-        run: docker stop youtrack && docker rm youtrack || true
+        run: |
+          docker stop youtrack || true
+          docker rm youtrack || true
+          docker volume rm youtrack-data || true

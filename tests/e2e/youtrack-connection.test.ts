@@ -11,7 +11,7 @@ import { skipWithoutServer, ytClient } from './helpers/server.js';
 describe.skipIf(skipWithoutServer)('YouTrack connectivity', () => {
   it('should authenticate and return current user', async () => {
     const client = ytClient();
-    const user = await client.request<any>('/api/admin/users/me?fields=id,login,fullName,email');
+    const user = await client.request<any>('/api/users/me?fields=id,login,fullName,email');
 
     expect(user).toBeDefined();
     expect(user.login).toBeTruthy();

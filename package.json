@@ -1,38 +1,13 @@
 {
-  "name": "youtrack-mcp",
+  "name": "youtrack-mcp-workspace",
   "version": "0.1.0",
-  "type": "module",
-  "bin": {
-    "youtrack-mcp": "dist/mcp-multi-transport-server.js"
-  },
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "node --watch --loader ts-node/esm src/mcp-multi-transport-server.ts",
-    "build": "tsc -p .",
-    "postbuild": "chmod +x dist/mcp-multi-transport-server.js",
-    "start": "node dist/mcp-multi-transport-server.js",
-    "start:stdio": "STDIO_ENABLED=true HTTP_ENABLED=false node dist/mcp-multi-transport-server.js",
-    "start:http": "STDIO_ENABLED=false HTTP_ENABLED=true node dist/mcp-multi-transport-server.js",
-    "start:multi": "MCP_MODE=multi node dist/mcp-multi-transport-server.js",
-    "test": "vitest --run",
-    "test:watch": "vitest",
-    "test:e2e": "vitest --run --config vitest.e2e.config.ts",
-    "test:e2e:watch": "vitest --config vitest.e2e.config.ts"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.20.2",
-    "cors": "^2.8.5",
-    "express": "^4.21.2",
-    "morgan": "^1.10.0",
-    "undici": "^6.19.8",
-    "zod": "^3.23.8"
-  },
-  "devDependencies": {
-    "@types/cors": "^2.8.19",
-    "@types/express": "^4.17.25",
-    "@types/morgan": "^1.9.9",
-    "@types/node": "^20.11.19",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.6.3",
-    "vitest": "^1.0.0"
+    "build": "npm run build --workspace=packages/server",
+    "test": "npm run test --workspace=packages/server",
+    "test:e2e": "npm run test --workspace=packages/e2e"
   }
 }

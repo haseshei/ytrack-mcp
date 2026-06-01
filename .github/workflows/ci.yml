@@ -23,7 +23,7 @@ jobs:
         run: npm ci
 
       - name: Build
-        run: npm run build
+        run: npm run build --workspace=packages/server
 
       - name: Test
-        run: npm test
+        run: npm run test --workspace=packages/server

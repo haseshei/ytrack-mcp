@@ -39,13 +39,13 @@ jobs:
 
       - name: Provision YouTrack
         run: |
+          echo "YT_TOKEN pre-set: $([ -n "${YT_TOKEN:-}" ] && echo YES || echo no)"
+          echo "node: $(node --version)"
+          echo "tsx: $(node_modules/.bin/tsx --version 2>&1)"
           set +e
           node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts > /tmp/yt_env.txt
           TSX_EXIT=$?
-          echo "tsx exit code: $TSX_EXIT"
-          echo "--- stdout ---"
-          cat /tmp/yt_env.txt
-          echo "--- end stdout ---"
+          echo "tsx exit: $TSX_EXIT | stdout lines: $(wc -l < /tmp/yt_env.txt)"
           set -e
           [ "$TSX_EXIT" -eq 0 ] || exit $TSX_EXIT
           grep -E '^[A-Z_][A-Z0-9_]*=.+' /tmp/yt_env.txt >> "$GITHUB_ENV"

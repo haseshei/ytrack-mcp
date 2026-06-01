@@ -1,0 +1,15 @@
+{
+  "name": "@youtrack-mcp/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "echo \"E2E tests not yet implemented — see issue #17\""
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.2",
+    "@types/node": "^20.11.19",
+    "typescript": "^5.6.3",
+    "vitest": "^1.0.0"
+  }
+}

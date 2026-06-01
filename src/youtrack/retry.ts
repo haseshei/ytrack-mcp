@@ -8,6 +8,7 @@
 
 import { RETRY } from '../config/constants.js';
 import { Logger } from '../logging/logger.js';
+import { MCPError } from '../error-handling.js';
 
 /**
  * Configuration options for retry behavior.
@@ -241,6 +242,16 @@ export async function withRetry<T>(
  * ```
  */
 export function isRetryableError(error: any): boolean {
+  // Check HTTP status codes on MCPError before falling through to message checks
+  if (error instanceof MCPError) {
+    const sc = error.details?.statusCode as number | undefined;
+    if (sc !== undefined) {
+      return sc === 429 || sc === 502 || sc === 503 || sc === 504 || (sc >= 500 && sc < 600);
+    }
+    // MCPError with no statusCode is not retryable (e.g. auth errors, 404s)
+    return false;
+  }
+
   const message = error?.message || String(error);
 
   // Retry on network errors (connection issues)

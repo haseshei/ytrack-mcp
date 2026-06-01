@@ -19,16 +19,23 @@ export class StdioTransport extends BaseTransport {
   private buffer: string = "";
   private encoding: BufferEncoding;
   private bufferSize: number;
-  
+  // Serialises async processMessage calls so concurrent data events never
+  // interleave their async work on the shared buffer (fix for GitHub issue #7).
+  private pendingProcessing: Promise<void> = Promise.resolve();
+  // Bound reference kept so stop() can remove only this transport's handler
+  // rather than wiping all SIGINT/SIGTERM/SIGHUP listeners (fix for issue #6).
+  private readonly boundHandleTermination: () => void;
+
   constructor(
     config: StdioTransportConfig,
     events: TransportEvents = {},
     logger?: Logger
   ) {
     super("stdio", TransportType.STDIO, config, events, logger);
-    
+
     this.encoding = config.encoding || 'utf8';
     this.bufferSize = config.bufferSize || BUFFER_SIZES.STDIO_DEFAULT;
+    this.boundHandleTermination = this.handleTermination.bind(this);
   }
   
   public async start(): Promise<void> {
@@ -47,10 +54,15 @@ export class StdioTransport extends BaseTransport {
       process.stdin.on('end', this.handleStdinEnd.bind(this));
       process.stdin.on('error', this.handleStdinError.bind(this));
       
-      // Set up process termination handlers
-      process.on('SIGINT', this.handleTermination.bind(this));
-      process.on('SIGTERM', this.handleTermination.bind(this));
-      process.on('SIGHUP', this.handleTermination.bind(this));
+      // Set up process termination handlers.
+      // NOTE: mcp-multi-transport-server.ts also registers SIGINT/SIGTERM/SIGHUP
+      // handlers on the process for its own graceful shutdown path.  Both sets of
+      // handlers are intentional: the server-level handler drives the full shutdown
+      // sequence (stop all transports, then exit), while this transport-level
+      // handler is a safety net that fires when the transport is used standalone.
+      process.on('SIGINT', this.boundHandleTermination);
+      process.on('SIGTERM', this.boundHandleTermination);
+      process.on('SIGHUP', this.boundHandleTermination);
       
       this.markStarted();
       this.onConnection("stdio-main");
@@ -76,10 +88,12 @@ export class StdioTransport extends BaseTransport {
       process.stdin.removeAllListeners('data');
       process.stdin.removeAllListeners('end');
       process.stdin.removeAllListeners('error');
-      
-      process.removeAllListeners('SIGINT');
-      process.removeAllListeners('SIGTERM');
-      process.removeAllListeners('SIGHUP');
+
+      // Remove only this transport's own signal handlers so that other components
+      // (e.g. mcp-multi-transport-server.ts) retain their own handlers.
+      process.removeListener('SIGINT', this.boundHandleTermination);
+      process.removeListener('SIGTERM', this.boundHandleTermination);
+      process.removeListener('SIGHUP', this.boundHandleTermination);
       
       this.onDisconnection("stdio-main");
       this.markStopped();
@@ -219,47 +233,53 @@ export class StdioTransport extends BaseTransport {
     }
   }
   
-  private async handleStdinData(chunk: string): Promise<void> {
-    try {
-      // Accumulate incoming data in buffer since stdin may deliver data in chunks
-      // A single JSON message might arrive across multiple data events
-      this.buffer += chunk;
-      
-      // Buffer overflow protection: prevent memory exhaustion from malicious or malformed input
-      // If a client sends data without newlines, the buffer would grow indefinitely
-      // Default limit is 1MB (BUFFER_SIZES.STDIO_DEFAULT), configurable up to 10MB
-      if (this.buffer.length > this.bufferSize) {
-        throw new TransportError(
+  // Synchronous handler: buffer manipulation and line-splitting are done inline
+  // (no suspension points) so concurrent data events cannot interleave changes
+  // to this.buffer.  Async work (processMessage) is serialised through the
+  // pendingProcessing promise chain (fix for GitHub issue #7).
+  private handleStdinData(chunk: string): void {
+    // Accumulate incoming data in buffer since stdin may deliver data in chunks.
+    // A single JSON message might arrive across multiple data events.
+    this.buffer += chunk;
+
+    // Buffer overflow protection: prevent memory exhaustion from malicious or
+    // malformed input.  If a client sends data without newlines, the buffer
+    // would grow indefinitely.  Default limit is 1 MB (BUFFER_SIZES.STDIO_DEFAULT).
+    if (this.buffer.length > this.bufferSize) {
+      this.handleError(
+        new TransportError(
           `Buffer overflow: exceeded maximum size of ${this.bufferSize} bytes`,
           TransportErrorType.INVALID_MESSAGE,
           this.name
-        );
+        ),
+        "stdio-main"
+      );
+      this.buffer = "";
+      return;
+    }
+
+    // Extract all complete newline-delimited JSON messages from the buffer.
+    // The MCP protocol uses NDJSON: each message is one JSON object per line.
+    const lines: string[] = [];
+    let newlineIndex: number;
+    while ((newlineIndex = this.buffer.indexOf('\n')) !== -1) {
+      const line = this.buffer.slice(0, newlineIndex).trim();
+      this.buffer = this.buffer.slice(newlineIndex + 1);
+      if (line) {
+        lines.push(line);
       }
-      
-      // Process complete JSON messages (delimited by newlines)
-      // The MCP protocol uses newline-delimited JSON (NDJSON) format:
-      // - Each message is a complete JSON object on a single line
-      // - Messages are separated by newline characters (\n)
-      // - We process all complete messages in the buffer, leaving incomplete ones for the next chunk
-      let newlineIndex: number;
-      while ((newlineIndex = this.buffer.indexOf('\n')) !== -1) {
-        // Extract one complete message (everything before the newline)
-        const line = this.buffer.slice(0, newlineIndex).trim();
-        
-        // Remove the processed message from the buffer (including the newline)
-        // This leaves any incomplete message at the start of the buffer for the next iteration
-        this.buffer = this.buffer.slice(newlineIndex + 1);
-        
-        // Process non-empty lines (skip blank lines)
-        // await ensures messages are processed sequentially, preserving JSON-RPC ordering
-        if (line) {
-          await this.processMessage(line);
-        }
-      }
-      // After the loop, buffer contains any incomplete message waiting for more data
-      
-    } catch (error) {
-      this.handleError(error, "stdio-main");
+    }
+    // After the loop, buffer contains any incomplete message waiting for more data.
+
+    if (lines.length > 0) {
+      // Chain the async processing so messages are processed in order and
+      // errors are routed to handleError rather than becoming unhandled rejections.
+      this.pendingProcessing = this.pendingProcessing
+        .then(() => lines.reduce(
+          (p: Promise<void>, l: string) => p.then(() => this.processMessage(l)),
+          Promise.resolve()
+        ))
+        .catch(err => this.handleError(err, 'stdio-main'));
     }
   }
   
@@ -298,11 +318,12 @@ export class StdioTransport extends BaseTransport {
   }
   
   private handleStdinEnd(): void {
-    this.logger.info("Stdin ended, shutting down stdio transport");
-    this.stop().catch(error => this.handleError(error, "stdio-main"));
-    
-    // Exit process gracefully
-    process.exit(0);
+    this.logger.info('Stdin ended, shutting down');
+    // Await stop() before exiting so in-flight writes and cleanup complete
+    // before the process terminates (fix for GitHub issue #6).
+    this.stop()
+      .catch(error => this.handleError(error, 'stdio-main'))
+      .finally(() => process.exit(0));
   }
   
   private handleStdinError(error: Error): void {
@@ -314,9 +335,12 @@ export class StdioTransport extends BaseTransport {
   }
   
   private handleTermination(): void {
-    this.logger.info("Received termination signal, shutting down stdio transport");
-    this.stop().catch(error => this.handleError(error, "stdio-main"));
-    process.exit(0);
+    this.logger.info('Received termination signal, shutting down stdio transport');
+    // Await stop() before exiting so in-flight writes and cleanup complete
+    // before the process terminates (fix for GitHub issue #6).
+    this.stop()
+      .catch(error => this.handleError(error, 'stdio-main'))
+      .finally(() => process.exit(0));
   }
   
   // Override sendResponse to handle stdio-specific behavior

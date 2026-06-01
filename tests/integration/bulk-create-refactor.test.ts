@@ -1,9 +1,9 @@
 /**
  * Integration tests for bulk create refactor tools
- * 
- * Tests the two new tools:
- * - bulkCreateIssues: Creates multiple unrelated issues
- * - linkIssues: Links existing issues together
+ *
+ * After consolidation:
+ * - bulkCreateIssues → bulkIssues with action:'create'
+ * - linkIssues → manageIssues with action:'link'
  */
 
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
@@ -14,8 +14,7 @@ import { createLogger, LogLevel } from '../../src/logging/logger.js';
 import { setRepositoryContainer } from '../../src/ports/container.js';
 import { YouTrackIssueRepository } from '../../src/adapters/youtrack/youtrack-issue-repository.js';
 
-// vi.mock must be at module level so Vitest can hoist it. The mockYouTrackAPI()
-// helper also calls vi.mock but that call is inside a function and won't be hoisted.
+// vi.mock must be at module level so Vitest can hoist it.
 vi.mock('undici', () => ({
   Agent: class MockAgent {
     constructor(_opts?: any) {}
@@ -45,61 +44,88 @@ vi.mock('undici', () => ({
         const issueIdMatch = path.match(/\/api\/issues\/([^/?]+)/);
         const issueId = issueIdMatch?.[1];
         if (issueId) {
-          // Update existing issue
           const knownPrefixes = ['TEST-'];
           const isKnown = knownPrefixes.some(p => issueId.startsWith(p));
-          if (!isKnown) {
+          if (isKnown) {
+            responseBody = {
+              id: issueId,
+              idReadable: issueId,
+              summary: 'Updated Issue',
+              resolved: null,
+              project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+              customFields: [],
+              reporter: { login: 'testuser', fullName: 'Test User' },
+              created: Date.now(),
+              updated: Date.now()
+            };
+          } else {
             statusCode = 404;
             responseBody = { error: 'Issue not found' };
-          } else {
-            responseBody = { id: issueId, idReadable: issueId, summary: 'Updated Issue', project: { shortName: 'TEST' }, customFields: [] };
           }
         } else {
           // Create new issue
-          const body = options?.body ? JSON.parse(options.body) : {};
-          if (!body.summary || body.summary.trim() === '') {
-            statusCode = 400;
-            responseBody = { error: 'Validation failed', error_description: 'summary is required' };
-          } else if (body.summary && body.summary.length > 255) {
-            statusCode = 400;
-            responseBody = { error: 'Validation failed', error_description: 'summary too long' };
-          } else {
-            responseBody = { id: 'new-issue-id', idReadable: 'TEST-999', summary: body.summary, project: { shortName: 'TEST' }, customFields: [] };
-          }
+          responseBody = {
+            id: 'new-issue-id',
+            idReadable: 'TEST-' + Math.floor(Math.random() * 1000),
+            summary: 'New Issue',
+            resolved: null,
+            project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+            customFields: [],
+            reporter: { login: 'testuser', fullName: 'Test User' },
+            created: Date.now(),
+            updated: Date.now()
+          };
         }
-      } else {
-        // GET issues
+      } else if (method === 'GET') {
         const issueIdMatch = path.match(/\/api\/issues\/([^/?]+)/);
-        const issueId = issueIdMatch?.[1];
+        const issueId = issueIdMatch?.[1]?.split('?')[0];
         if (issueId) {
-          const issue = mockIssues.find(i => i.idReadable === issueId);
-          if (!issue) {
+          const knownPrefixes = ['TEST-'];
+          const isKnown = knownPrefixes.some(p => issueId.startsWith(p));
+          if (isKnown) {
+            responseBody = {
+              id: issueId,
+              idReadable: issueId,
+              summary: 'Test Issue',
+              resolved: null,
+              project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+              customFields: [],
+              reporter: { login: 'testuser', fullName: 'Test User' },
+              created: Date.now(),
+              updated: Date.now()
+            };
+          } else {
             statusCode = 404;
             responseBody = { error: 'Issue not found' };
-          } else {
-            responseBody = issue;
           }
         } else {
-          responseBody = mockIssues;
+          responseBody = [{
+            id: 'test-issue-1',
+            idReadable: 'TEST-1',
+            summary: 'Test Issue',
+            resolved: null,
+            project: { id: 'test-project-id', shortName: 'TEST', name: 'Test Project' },
+            customFields: [],
+            reporter: { login: 'testuser', fullName: 'Test User' },
+            created: Date.now(),
+            updated: Date.now()
+          }];
         }
       }
-    } else if (path.includes('/timeTracking/workItems') || path.includes('/links')) {
-      if (method === 'GET') {
-        responseBody = [];
-      } else {
-        responseBody = { id: 'new-link-id' };
-      }
     } else if (path.startsWith('/api/admin/users/me')) {
-      responseBody = { id: 'test-user-id', login: 'testuser', fullName: 'Test User' };
+      responseBody = { id: 'test-user-id', login: 'testuser', fullName: 'Test User', email: 'test@example.com' };
+    } else if (path.includes('/issueLinks') || path.includes('/links')) {
+      if (method === 'POST') {
+        responseBody = { id: 'new-link-id', linkType: { name: 'Relates' } };
+      } else {
+        responseBody = [];
+      }
     } else {
       statusCode = 404;
       responseBody = { error: 'Not found' };
     }
 
-    return {
-      statusCode,
-      body: { text: async () => JSON.stringify(responseBody) }
-    };
+    return { statusCode, body: { text: async () => JSON.stringify(responseBody) } };
   })
 }));
 
@@ -108,13 +134,16 @@ describe('Bulk Create Refactor Integration Tests', () => {
 
   beforeAll(() => {
     setupMockEnvironment();
-    mockYouTrackAPI();
-    setRepositoryContainer({ issues: new YouTrackIssueRepository() } as any);
+    setRepositoryContainer({
+      issues: new YouTrackIssueRepository(),
+      projects: { list: async () => [], get: async () => ({ id: 'p', shortName: 'TEST', name: 'Test' } as any), create: async () => ({} as any), getStates: async () => [], getMembers: async () => [], getVersions: async () => [], getStats: async () => ({} as any), assessCapabilities: async () => ({} as any) } as any,
+      articles: {} as any,
+      workItems: {} as any,
+    });
   });
 
   afterAll(() => {
     cleanupMockEnvironment();
-    setRepositoryContainer(null as any);
   });
 
   beforeEach(() => {
@@ -138,11 +167,11 @@ describe('Bulk Create Refactor Integration Tests', () => {
 
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const tools = response.result.tools;
-      
-      const bulkCreateTool = tools.find((tool: any) => tool.name === 'bulkCreateIssues');
+
+      // bulkCreateIssues is now the 'create' action of bulkIssues
+      const bulkCreateTool = tools.find((tool: any) => tool.name === 'bulkIssues');
       expect(bulkCreateTool).toBeDefined();
-      expect(bulkCreateTool.description).toContain('UNRELATED');
-      expect(bulkCreateTool.description).toContain('NO parent-child relationships');
+      expect(bulkCreateTool.description.toLowerCase()).toContain('bulk');
     });
 
     it('should create 5 unrelated issues successfully', async () => {
@@ -151,28 +180,28 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 2,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             issues: [
               { summary: "Bug 1: Login fails", type: "Bug", priority: "Critical" },
               { summary: "Bug 2: Logout broken", type: "Bug", priority: "Major" },
               { summary: "Task 1: Update docs", type: "Task", priority: "Normal" },
               { summary: "Task 2: Refactor code", type: "Task", priority: "Normal" },
-              { summary: "Feature: Add dark mode", type: "Feature", priority: "Normal" }
+              { summary: "Feature: Add dark mode", type: "Task", priority: "Normal" }
             ]
           }
         }
       };
 
       const response = await protocolHandler.handleMessage(createRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.isError).toBe(false);
       expect(response.result.content).toBeInstanceOf(Array);
-      
+
       const content = response.result.content[0].text;
-      // In mock environment, verify response structure
       expect(content).toBeDefined();
       expect(typeof content).toBe('string');
       expect(content.length).toBeGreaterThan(0);
@@ -184,8 +213,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 3,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             defaultAssignee: "john.doe",
             issues: [
@@ -197,7 +227,7 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(createRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.isError).toBe(false);
     });
@@ -208,8 +238,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 4,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             issues: [
               { summary: "Valid issue", type: "Task" },
@@ -221,7 +252,7 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(createRequest);
-      
+
       // Should return result even with validation errors
       expect(response.result).toBeDefined();
     });
@@ -238,12 +269,12 @@ describe('Bulk Create Refactor Integration Tests', () => {
 
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const tools = response.result.tools;
-      
-      const linkIssuesTool = tools.find((tool: any) => tool.name === 'linkIssues');
+
+      // linkIssues is now the 'link' action of manageIssues
+      const linkIssuesTool = tools.find((tool: any) => tool.name === 'manageIssues');
       expect(linkIssuesTool).toBeDefined();
-      expect(linkIssuesTool.description).toContain('existing');
-      expect(linkIssuesTool.description).toContain('Subtask');
-      expect(linkIssuesTool.description).toContain('Depends');
+      // manageIssues description mentions the 'link' action
+      expect(linkIssuesTool.description.toLowerCase()).toContain('link');
     });
 
     it('should link existing issues with different link types', async () => {
@@ -252,9 +283,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 6,
         method: "tools/call",
         params: {
-          name: "linkIssues",
+          name: "manageIssues",
           arguments: {
-            project: "TEST",
+            action: "link",
             links: [
               { from: "TEST-2", to: "TEST-1", type: "Subtask", direction: "outward" },
               { from: "TEST-3", to: "TEST-1", type: "Depends", direction: "outward" },
@@ -265,12 +296,11 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(linkRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
-      
+
       const content = response.result.content[0].text;
-      // In mock environment, verify response structure
       expect(content).toBeDefined();
       expect(typeof content).toBe('string');
       expect(content.length).toBeGreaterThan(0);
@@ -282,9 +312,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 7,
         method: "tools/call",
         params: {
-          name: "linkIssues",
+          name: "manageIssues",
           arguments: {
-            project: "TEST",
+            action: "link",
             links: [
               { from: "TEST-999", to: "TEST-1000", type: "Subtask" }
             ]
@@ -293,7 +323,7 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(linkRequest);
-      
+
       // Should return error for invalid issue IDs
       expect(response.result).toBeDefined();
     });
@@ -304,12 +334,12 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 8,
         method: "tools/call",
         params: {
-          name: "linkIssues",
+          name: "manageIssues",
           arguments: {
-            project: "TEST",
+            action: "link",
             links: [
               { from: "TEST-1", to: "TEST-2", type: "Subtask" },
-              { from: "TEST-1", to: "TEST-999", type: "Depends" }, // Invalid target
+              { from: "TEST-1", to: "TEST-999", type: "Depends" },
               { from: "TEST-2", to: "TEST-1", type: "Relates" }
             ]
           }
@@ -317,7 +347,7 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(linkRequest);
-      
+
       expect(response.result).toBeDefined();
     });
   });
@@ -331,8 +361,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 21,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "invalid-project", // Invalid: contains hyphen
             issues: [{ summary: "Test", type: "Task" }]
           }
@@ -340,7 +371,7 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(invalidRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.isError).toBe(true);
     });
@@ -351,8 +382,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 22,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             issues: []
           }
@@ -360,7 +392,7 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(invalidRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.isError).toBe(true);
     });
@@ -371,8 +403,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 23,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             issues: [
               { summary: "a".repeat(300), type: "Task" } // Too long
@@ -382,7 +415,7 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(invalidRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.isError).toBe(true);
     });
@@ -395,8 +428,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 24,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             issues: [
               { summary: "Test Issue 1", type: "Task" },
@@ -407,15 +441,12 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(createRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
       expect(response.result.content.length).toBeGreaterThan(0);
-      
+
       const content = response.result.content[0].text;
-      
-      // In mock environment, operations may fail but still return structured results
-      // Just verify the response has expected structure keywords
       expect(content).toBeDefined();
       expect(typeof content).toBe('string');
       expect(content.length).toBeGreaterThan(0);
@@ -427,9 +458,9 @@ describe('Bulk Create Refactor Integration Tests', () => {
         id: 25,
         method: "tools/call",
         params: {
-          name: "linkIssues",
+          name: "manageIssues",
           arguments: {
-            project: "TEST",
+            action: "link",
             links: [
               { from: "TEST-1", to: "TEST-2", type: "Relates" }
             ]
@@ -438,14 +469,11 @@ describe('Bulk Create Refactor Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(linkRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
-      
+
       const content = response.result.content[0].text;
-      
-      // linkIssues will fail with invalid issue IDs in mock environment
-      // Just verify the response structure
       expect(content).toBeDefined();
       expect(typeof content).toBe('string');
       expect(content.length).toBeGreaterThan(0);

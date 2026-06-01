@@ -29,8 +29,8 @@ import {
 import { PerIssueBulkUpdate } from "../../youtrack/types.js";
 
 export class YouTrackIssueRepository implements IIssueRepository {
-  async search(query?: string): Promise<YouTrackIssue[]> {
-    return searchIssues(query ?? "");
+  async search(query?: string, top?: number): Promise<YouTrackIssue[]> {
+    return searchIssues(query ?? "", top);
   }
 
   async get(id: string): Promise<YouTrackIssue> {

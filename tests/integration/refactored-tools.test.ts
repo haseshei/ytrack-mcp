@@ -3,35 +3,28 @@ import { toolRegistry } from "../../src/tools/registry.js";
 import "../../src/tools/index.js";
 
 describe("Refactored Tools - Tool Discovery", () => {
-  it("should register createIssue tool", () => {
-    const tool = toolRegistry.getTool("createIssue");
+  it("should register manageIssues tool", () => {
+    const tool = toolRegistry.getTool("manageIssues");
     expect(tool).toBeDefined();
-    expect(tool?.name).toBe("createIssue");
+    expect(tool?.name).toBe("manageIssues");
     expect(tool?.category).toBe("issues");
   });
 
-  it("should register bulkCreateIssues tool", () => {
-    const tool = toolRegistry.getTool("bulkCreateIssues");
+  it("should register bulkIssues tool", () => {
+    const tool = toolRegistry.getTool("bulkIssues");
     expect(tool).toBeDefined();
-    expect(tool?.name).toBe("bulkCreateIssues");
+    expect(tool?.name).toBe("bulkIssues");
     expect(tool?.category).toBe("issues");
   });
 
-  it("should register all moved tools", () => {
+  it("should register all 6 consolidated tools", () => {
     const expectedTools = [
-      "createIssue",
-      "bulkCreateIssues",
-      "linkIssues",
-      "createIssuesWithHierarchy",
-      "searchIssues",
-      "getIssue",
-      "updateIssue",
+      "manageIssues",
+      "bulkIssues",
       "manageComments",
-      "getAttachments",
       "manageProjects",
-      "changeIssueState",
+      "manageArticles",
       "manageWorkItems",
-      "getCurrentUser"
     ];
 
     expectedTools.forEach(toolName => {
@@ -40,36 +33,61 @@ describe("Refactored Tools - Tool Discovery", () => {
     });
   });
 
+  it("should NOT register legacy tools that have been consolidated", () => {
+    const legacyTools = [
+      "createIssue",
+      "getIssue",
+      "updateIssue",
+      "searchIssues",
+      "linkIssues",
+      "changeIssueState",
+      "getAttachments",
+      "bulkCreateIssues",
+      "bulkUpdateIssues",
+      "createIssuesWithHierarchy",
+      "getCurrentUser",
+      "linkArticles",
+    ];
+
+    legacyTools.forEach(toolName => {
+      const tool = toolRegistry.getTool(toolName);
+      expect(tool, `Legacy tool ${toolName} should NOT be registered`).toBeUndefined();
+    });
+  });
+
   it("should organize tools by category", () => {
     const tools = toolRegistry.getAllTools();
     const categories = new Set(tools.map(t => t.category));
-    
+
     expect(categories.has("issues")).toBe(true);
     expect(categories.has("projects")).toBe(true);
-    expect(categories.has("workflow")).toBe(true);
     expect(categories.has("time-tracking")).toBe(true);
-    expect(categories.has("users")).toBe(true);
+    expect(categories.has("articles")).toBe(true);
   });
 });
 
-describe("Refactored Tools - createIssue", () => {
-  let createIssueTool: any;
+describe("Refactored Tools - manageIssues", () => {
+  let manageIssuesTool: any;
 
   beforeAll(() => {
-    createIssueTool = toolRegistry.getTool("createIssue");
+    manageIssuesTool = toolRegistry.getTool("manageIssues");
   });
 
-  it("should have correct schema for minimal parameters", () => {
-    const requiredParams = Object.entries(createIssueTool?.params || {})
-      .filter(([_, param]: [string, any]) => param.required !== false)
-      .map(([name, _]) => name);
-    
-    expect(requiredParams).toContain("project");
-    expect(requiredParams).toContain("summary");
+  it("should have action parameter with expected actions", () => {
+    const params = manageIssuesTool?.params || {};
+    expect(params).toHaveProperty("action");
+    expect(params.action.enum).toContain("create");
+    expect(params.action.enum).toContain("get");
+    expect(params.action.enum).toContain("update");
+    expect(params.action.enum).toContain("search");
+    expect(params.action.enum).toContain("link");
+    expect(params.action.enum).toContain("getAttachments");
   });
 
-  it("should have optional parameters", () => {
-    const params = createIssueTool?.params || {};
+  it("should have parameters for create action", () => {
+    const params = manageIssuesTool?.params || {};
+    expect(params).toHaveProperty("project");
+    expect(params).toHaveProperty("summary");
     expect(params).toHaveProperty("description");
     expect(params).toHaveProperty("type");
     expect(params).toHaveProperty("priority");
@@ -78,46 +96,55 @@ describe("Refactored Tools - createIssue", () => {
     expect(params).toHaveProperty("tags");
   });
 
-  it("should NOT have action parameter", () => {
-    const params = createIssueTool?.params || {};
-    expect(params).not.toHaveProperty("action");
+  it("should have parameters for search action", () => {
+    const params = manageIssuesTool?.params || {};
+    expect(params).toHaveProperty("query");
+    expect(params).toHaveProperty("limit");
+    expect(params).toHaveProperty("recent");
+    expect(params).toHaveProperty("unresolved");
+    expect(params).toHaveProperty("overdue");
   });
 
-  it("should have clear description mentioning single issue creation", () => {
-    const description = createIssueTool?.description || "";
-    expect(description.toLowerCase()).toContain("single");
+  it("should have parameters for update (state/assignee shortcuts)", () => {
+    const params = manageIssuesTool?.params || {};
+    expect(params).toHaveProperty("id");
+    expect(params).toHaveProperty("fields");
+    expect(params).toHaveProperty("state");
+    expect(params).toHaveProperty("assignee");
+    expect(params).toHaveProperty("comment");
   });
 });
 
-describe("Refactored Tools - bulkCreateIssues", () => {
-  let bulkCreateTool: any;
+describe("Refactored Tools - bulkIssues", () => {
+  let bulkIssuesTool: any;
 
   beforeAll(() => {
-    bulkCreateTool = toolRegistry.getTool("bulkCreateIssues");
+    bulkIssuesTool = toolRegistry.getTool("bulkIssues");
   });
 
-  it("should have correct schema for bulk parameters", () => {
-    const requiredParams = Object.entries(bulkCreateTool?.params || {})
-      .filter(([_, param]: [string, any]) => param.required !== false)
-      .map(([name, _]) => name);
-    
-    expect(requiredParams).toContain("project");
-    expect(requiredParams).toContain("issues");
+  it("should have action parameter with expected actions", () => {
+    const params = bulkIssuesTool?.params || {};
+    expect(params).toHaveProperty("action");
+    expect(params.action.enum).toContain("create");
+    expect(params.action.enum).toContain("createWithHierarchy");
+    expect(params.action.enum).toContain("update");
   });
 
-  it("should have issues array schema", () => {
-    const params = bulkCreateTool?.params || {};
+  it("should have project and issues parameters", () => {
+    const params = bulkIssuesTool?.params || {};
+    expect(params).toHaveProperty("project");
+    expect(params).toHaveProperty("issues");
     expect(params.issues?.type).toBe("array");
     expect(params.issues?.items).toBeDefined();
   });
 
-  it("should explain unrelated issues in description", () => {
-    const description = bulkCreateTool?.description || "";
-    expect(description.toLowerCase()).toContain("unrelated");
+  it("should mention bulk operations in description", () => {
+    const description = bulkIssuesTool?.description || "";
+    expect(description.toLowerCase()).toContain("bulk");
   });
 
-  it("should clarify no parent-child relationships", () => {
-    const description = bulkCreateTool?.description || "";
-    expect(description.toLowerCase()).toContain("no parent-child");
+  it("should mention hierarchy support in description", () => {
+    const description = bulkIssuesTool?.description || "";
+    expect(description.toLowerCase()).toContain("hierarchy");
   });
 });

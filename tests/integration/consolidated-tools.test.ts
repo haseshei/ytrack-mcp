@@ -83,6 +83,7 @@ describe('Consolidated Tools Integration Tests', () => {
 
   describe('Consolidated Search Functionality', () => {
     it('should provide unified searchIssues tool', async () => {
+      // Search is now the 'search' action on manageIssues
       const toolsListRequest = {
         jsonrpc: "2.0" as const,
         id: 1,
@@ -92,10 +93,10 @@ describe('Consolidated Tools Integration Tests', () => {
 
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const tools = response.result.tools;
-      
-      const searchTool = tools.find((tool: any) => tool.name === 'searchIssues');
+
+      const searchTool = tools.find((tool: any) => tool.name === 'manageIssues');
       expect(searchTool).toBeDefined();
-      
+
       // Verify it supports all search parameters
       const inputSchema = searchTool.inputSchema;
       expect(inputSchema.properties.query).toBeDefined(); // YouTrack query syntax
@@ -112,8 +113,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 2,
         method: "tools/call",
         params: {
-          name: "searchIssues",
+          name: "manageIssues",
           arguments: {
+            action: "search",
             project: "TEST",
             limit: 10
           }
@@ -121,7 +123,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(searchRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
       expect(response.result.isError).toBeDefined();
@@ -134,8 +136,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 3,
         method: "tools/call",
         params: {
-          name: "searchIssues",
+          name: "manageIssues",
           arguments: {
+            action: "search",
             assignee: "me",
             limit: 5
           }
@@ -143,7 +146,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(searchRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
     });
@@ -154,8 +157,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 4,
         method: "tools/call",
         params: {
-          name: "searchIssues",
+          name: "manageIssues",
           arguments: {
+            action: "search",
             state: "Open",
             limit: 10
           }
@@ -163,7 +167,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(searchRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
     });
@@ -174,8 +178,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 5,
         method: "tools/call",
         params: {
-          name: "searchIssues",
+          name: "manageIssues",
           arguments: {
+            action: "search",
             recent: 7, // Last 7 days
             limit: 10
           }
@@ -183,7 +188,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(searchRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
     });
@@ -194,8 +199,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 6,
         method: "tools/call",
         params: {
-          name: "searchIssues",
+          name: "manageIssues",
           arguments: {
+            action: "search",
             query: "project: TEST #Unresolved assignee: me",
             limit: 10
           }
@@ -203,7 +209,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(searchRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
     });
@@ -214,8 +220,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 7,
         method: "tools/call",
         params: {
-          name: "searchIssues",
+          name: "manageIssues",
           arguments: {
+            action: "search",
             project: "TEST",
             assignee: "me",
             state: "Open",
@@ -225,7 +232,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(searchRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
     });
@@ -379,6 +386,7 @@ describe('Consolidated Tools Integration Tests', () => {
 
   describe('Enhanced State Management', () => {
     it('should provide changeIssueState with assignment support', async () => {
+      // changeIssueState is now the 'update' action on manageIssues with state/assignee shortcuts
       const toolsListRequest = {
         jsonrpc: "2.0" as const,
         id: 15,
@@ -388,10 +396,10 @@ describe('Consolidated Tools Integration Tests', () => {
 
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const tools = response.result.tools;
-      
-      const stateTool = tools.find((tool: any) => tool.name === 'changeIssueState');
+
+      const stateTool = tools.find((tool: any) => tool.name === 'manageIssues');
       expect(stateTool).toBeDefined();
-      
+
       // Verify combined state and assignment parameters
       const inputSchema = stateTool.inputSchema;
       expect(inputSchema.properties.id).toBeDefined();
@@ -406,8 +414,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 16,
         method: "tools/call",
         params: {
-          name: "changeIssueState",
+          name: "manageIssues",
           arguments: {
+            action: "update",
             id: "TEST-1",
             state: "In Progress",
             assignee: "developer"
@@ -416,7 +425,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(stateRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
     });
@@ -427,8 +436,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 17,
         method: "tools/call",
         params: {
-          name: "changeIssueState",
+          name: "manageIssues",
           arguments: {
+            action: "update",
             id: "TEST-1",
             state: "Blocked",
             comment: "Waiting for external dependency"
@@ -437,7 +447,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(stateRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
     });
@@ -450,15 +460,16 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 18,
         method: "tools/call",
         params: {
-          name: "searchIssues",
+          name: "manageIssues",
           arguments: {
+            action: "search",
             limit: "invalid" // Should be number
           }
         }
       };
 
       const response = await protocolHandler.handleMessage(invalidRequest);
-      
+
       expect(response.error).toBeDefined();
       expect(response.error.code).toBe(-32603); // Internal error (validation error)
     });
@@ -528,6 +539,7 @@ describe('Consolidated Tools Integration Tests', () => {
 
   describe('Issue Creation Tools', () => {
     it('should provide createIssue and bulk creation tools', async () => {
+      // createIssue → manageIssues action:'create'; bulkCreateIssues → bulkIssues action:'create'
       const toolsListRequest = {
         jsonrpc: "2.0" as const,
         id: 22,
@@ -537,19 +549,19 @@ describe('Consolidated Tools Integration Tests', () => {
 
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const tools = response.result.tools;
-      
-      const createIssueTool = tools.find((tool: any) => tool.name === 'createIssue');
+
+      const createIssueTool = tools.find((tool: any) => tool.name === 'manageIssues');
       expect(createIssueTool).toBeDefined();
-      
-      const bulkCreateTool = tools.find((tool: any) => tool.name === 'bulkCreateIssues');
+
+      const bulkCreateTool = tools.find((tool: any) => tool.name === 'bulkIssues');
       expect(bulkCreateTool).toBeDefined();
-      
-      // Verify createIssue parameters
+
+      // Verify manageIssues has project and summary parameters
       const createIssueSchema = createIssueTool.inputSchema;
       expect(createIssueSchema.properties.project).toBeDefined();
       expect(createIssueSchema.properties.summary).toBeDefined();
-      
-      // Verify bulkCreateIssues parameters
+
+      // Verify bulkIssues has project and issues parameters
       const bulkSchema = bulkCreateTool.inputSchema;
       expect(bulkSchema.properties.project).toBeDefined();
       expect(bulkSchema.properties.issues).toBeDefined();
@@ -561,8 +573,9 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 23,
         method: "tools/call",
         params: {
-          name: "createIssue",
+          name: "manageIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             summary: "Test issue creation",
             description: "Testing single issue creation functionality",
@@ -573,7 +586,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(createRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
       expect(response.result.isError).toBeDefined();
@@ -586,14 +599,15 @@ describe('Consolidated Tools Integration Tests', () => {
         id: 24,
         method: "tools/call",
         params: {
-          name: "bulkCreateIssues",
+          name: "bulkIssues",
           arguments: {
+            action: "create",
             project: "TEST",
             issues: [
               {
                 summary: "Bug 1: Login fails",
                 type: "Bug",
-                priority: "High"
+                priority: "Major"
               },
               {
                 summary: "Task 1: Update docs",
@@ -602,7 +616,7 @@ describe('Consolidated Tools Integration Tests', () => {
               },
               {
                 summary: "Feature: Add dark mode",
-                type: "Feature",
+                type: "Task",
                 priority: "Normal"
               }
             ]
@@ -611,7 +625,7 @@ describe('Consolidated Tools Integration Tests', () => {
       };
 
       const response = await protocolHandler.handleMessage(bulkRequest);
-      
+
       expect(response.result).toBeDefined();
       expect(response.result.content).toBeInstanceOf(Array);
       expect(response.result.isError).toBeDefined();
@@ -718,21 +732,15 @@ describe('Consolidated Tools Integration Tests', () => {
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const toolNames = response.result.tools.map((tool: any) => tool.name);
 
-      // Core issue operations
-      expect(toolNames).toContain('searchIssues');
-      expect(toolNames).toContain('getIssue');
-      expect(toolNames).toContain('createIssue');
-      expect(toolNames).toContain('bulkCreateIssues');
-      expect(toolNames).toContain('linkIssues');
-      expect(toolNames).toContain('createIssuesWithHierarchy');
-      expect(toolNames).toContain('updateIssue');
-      expect(toolNames).toContain('bulkUpdateIssues');
+      // Consolidated issue tool (replaces createIssue, getIssue, updateIssue, searchIssues,
+      //   linkIssues, changeIssueState, getAttachments)
+      expect(toolNames).toContain('manageIssues');
 
-      // Project operations
+      // Consolidated bulk tool (replaces bulkCreateIssues, bulkUpdateIssues, createIssuesWithHierarchy)
+      expect(toolNames).toContain('bulkIssues');
+
+      // Project operations (also absorbed getCurrentUser as action:'currentUser')
       expect(toolNames).toContain('manageProjects');
-
-      // Workflow operations
-      expect(toolNames).toContain('changeIssueState');
 
       // Communication operations
       expect(toolNames).toContain('manageComments');
@@ -740,15 +748,21 @@ describe('Consolidated Tools Integration Tests', () => {
       // Time tracking operations
       expect(toolNames).toContain('manageWorkItems');
 
-      // Attachment operations
-      expect(toolNames).toContain('getAttachments');
+      // Articles (also absorbed linkArticles as actions:'setParent','removeParent')
+      expect(toolNames).toContain('manageArticles');
 
-      // User operations
-      expect(toolNames).toContain('getCurrentUser');
+      // Legacy tool names must NOT appear in the registry
+      expect(toolNames).not.toContain('searchIssues');
+      expect(toolNames).not.toContain('getIssue');
+      expect(toolNames).not.toContain('createIssue');
+      expect(toolNames).not.toContain('bulkCreateIssues');
+      expect(toolNames).not.toContain('changeIssueState');
+      expect(toolNames).not.toContain('getCurrentUser');
+      expect(toolNames).not.toContain('linkArticles');
     });
 
     it('should provide equivalent functionality to legacy tools', async () => {
-      // Test that searchIssues can handle what used to be separate tools
+      // Test that manageIssues search action handles what used to be separate tools
       const searches = [
         { assignee: "me" }, // Replaces getMyIssues
         { recent: 7 }, // Replaces getRecentIssues
@@ -763,8 +777,8 @@ describe('Consolidated Tools Integration Tests', () => {
           id: 23 + i,
           method: "tools/call",
           params: {
-            name: "searchIssues",
-            arguments: { ...searches[i], limit: 5 }
+            name: "manageIssues",
+            arguments: { action: "search", ...searches[i], limit: 5 }
           }
         };
 

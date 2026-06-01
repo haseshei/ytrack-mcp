@@ -294,6 +294,7 @@ describe('Article Hierarchy Integration Tests', () => {
     });
 
     it('should provide linkArticles tool', async () => {
+      // linkArticles has been absorbed into manageArticles (setParent / removeParent actions)
       const toolsListRequest = {
         jsonrpc: "2.0" as const,
         id: 2,
@@ -303,12 +304,13 @@ describe('Article Hierarchy Integration Tests', () => {
 
       const response = await protocolHandler.handleMessage(toolsListRequest);
       const tools = response.result.tools;
-      
-      const linkTool = tools.find((tool: any) => tool.name === 'linkArticles');
+
+      // The functionality now lives in manageArticles
+      const linkTool = tools.find((tool: any) => tool.name === 'manageArticles');
       expect(linkTool).toBeDefined();
-      expect(linkTool.description).toContain('parent-child');
-      
-      // Verify actions
+      expect(linkTool.description).toContain('setParent');
+
+      // Verify actions include setParent / removeParent
       const inputSchema = linkTool.inputSchema;
       expect(inputSchema.properties.action.enum).toContain('setParent');
       expect(inputSchema.properties.action.enum).toContain('removeParent');
@@ -791,7 +793,7 @@ describe('Article Hierarchy Integration Tests', () => {
         id: 22,
         method: "tools/call",
         params: {
-          name: "linkArticles",
+          name: "manageArticles",
           arguments: {
             action: "setParent",
             childArticleId: "TEST-A-3",
@@ -816,7 +818,7 @@ describe('Article Hierarchy Integration Tests', () => {
         id: 23,
         method: "tools/call",
         params: {
-          name: "linkArticles",
+          name: "manageArticles",
           arguments: {
             action: "setParent",
             childArticleId: "TEST-A-2",
@@ -837,7 +839,7 @@ describe('Article Hierarchy Integration Tests', () => {
         id: 24,
         method: "tools/call",
         params: {
-          name: "linkArticles",
+          name: "manageArticles",
           arguments: {
             action: "setParent",
             childArticleId: "TEST-A-1",
@@ -862,7 +864,7 @@ describe('Article Hierarchy Integration Tests', () => {
         id: 25,
         method: "tools/call",
         params: {
-          name: "linkArticles",
+          name: "manageArticles",
           arguments: {
             action: "setParent",
             childArticleId: "TEST-A-1",
@@ -888,7 +890,7 @@ describe('Article Hierarchy Integration Tests', () => {
         id: 26,
         method: "tools/call",
         params: {
-          name: "linkArticles",
+          name: "manageArticles",
           arguments: {
             action: "removeParent",
             childArticleId: "TEST-A-2"
@@ -912,7 +914,7 @@ describe('Article Hierarchy Integration Tests', () => {
         id: 27,
         method: "tools/call",
         params: {
-          name: "linkArticles",
+          name: "manageArticles",
           arguments: {
             action: "removeParent",
             childArticleId: "TEST-A-3"
@@ -936,7 +938,7 @@ describe('Article Hierarchy Integration Tests', () => {
         id: 28,
         method: "tools/call",
         params: {
-          name: "linkArticles",
+          name: "manageArticles",
           arguments: {
             action: "removeParent",
             childArticleId: "NONEXISTENT-A-999"

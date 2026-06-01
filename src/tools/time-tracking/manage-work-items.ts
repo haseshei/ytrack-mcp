@@ -3,6 +3,7 @@
 import { registerTool } from "../registry.js";
 import { getRepositoryContainer } from "../../ports/container.js";
 import { TIME } from "../../config/index.js";
+import { MCPError, ErrorType } from "../../error-handling.js";
 
 registerTool(
   "manageWorkItems",
@@ -67,7 +68,10 @@ registerTool(
 
       case "update":
         if (!workItemId) throw new Error("Work item ID required for update action");
-        return workItems.update(issueId, workItemId, minutes!, description);
+        if (minutes === undefined) {
+          throw new MCPError("minutes is required for update action", ErrorType.VALIDATION_ERROR);
+        }
+        return workItems.update(issueId, workItemId, minutes, description);
 
       case "delete":
         if (!workItemId) throw new Error("Work item ID required for delete action");

@@ -7,13 +7,13 @@ import { VALIDATION } from "../../config/index.js";
 
 registerTool(
   "manageProjects",
-  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, or 'assessCapabilities' to check project configuration for hierarchy and Agile features.",
+  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, or 'currentUser' to get details about the currently authenticated user (login, full name, email, permissions).",
   "projects",
   {
     action: {
       type: "string",
-      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities'",
-      enum: ["list", "get", "create", "assessCapabilities"],
+      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities', 'currentUser'",
+      enum: ["list", "get", "create", "assessCapabilities", "currentUser"],
       required: true
     },
     projectKey: {
@@ -101,6 +101,12 @@ registerTool(
     const projects = getRepositoryContainer().projects;
 
     switch (action) {
+      case "currentUser": {
+        // TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
+        const { getCurrentUser } = await import("../../youtrack/users.js");
+        return getCurrentUser();
+      }
+
       case "list":
         return projects.list();
 
@@ -131,7 +137,7 @@ registerTool(
       }
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, assessCapabilities`);
+        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, assessCapabilities, currentUser`);
     }
   },
   {

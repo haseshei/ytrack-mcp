@@ -673,38 +673,6 @@ export const OUTPUT_SCHEMAS = {
     }
   },
 
-  listProjects: {
-    type: "object",
-    properties: {
-      projects: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            id: { type: "string" },
-            shortName: { type: "string" },
-            name: { type: "string" },
-            description: { type: ["string", "null"] }
-          }
-        }
-      }
-    }
-  },
-
-  getProject: {
-    type: "object",
-    properties: {
-      id: { type: "string" },
-      shortName: { type: "string" },
-      name: { type: "string" },
-      description: { type: ["string", "null"] },
-      states: { type: "array" },
-      members: { type: "array" },
-      versions: { type: "array" },
-      stats: { type: "object" }
-    }
-  },
-
   changeIssueState: {
     type: "object",
     properties: {
@@ -746,35 +714,6 @@ export const OUTPUT_SCHEMAS = {
         }
       }
     ]
-  },
-
-  getComments: {
-    type: "object",
-    properties: {
-      comments: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            id: { type: "string" },
-            text: { type: "string" },
-            author: { type: "object" },
-            created: { type: "number" },
-            updated: { type: "number" }
-          }
-        }
-      }
-    }
-  },
-
-  addComment: {
-    type: "object",
-    properties: {
-      id: { type: "string" },
-      text: { type: "string" },
-      author: { type: "object" },
-      created: { type: "number" }
-    }
   },
 
   getAttachments: {

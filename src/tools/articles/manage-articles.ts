@@ -3,6 +3,7 @@
 import { registerTool } from "../registry.js";
 import { getRepositoryContainer } from "../../ports/container.js";
 import { LIMITS, VALIDATION } from "../../config/index.js";
+import { MCPError, ErrorType } from "../../error-handling.js";
 
 registerTool(
   "manageArticles",
@@ -19,7 +20,9 @@ registerTool(
   "'replaceInContent' (find and replace text in article), " +
   "'getChildren' (retrieve child articles of a parent), " +
   "'getParent' (retrieve parent article of a child), " +
-  "'delete' (remove article permanently). " +
+  "'delete' (remove article permanently), " +
+  "'setParent' (link a child article under a parent article, establishing hierarchy), " +
+  "'removeParent' (unlink an article to make it top-level). " +
   "Use append/prepend/replace actions for large articles to avoid sending full content. " +
   "Use parentArticleId parameter to create hierarchical article structures. " +
   "Example workflow: 1) listTags(projectKey='TH') to see available tags, 2) create(projectKey='TH', summary='Guide', tags=['documentation', 'api'])",
@@ -27,8 +30,8 @@ registerTool(
   {
     action: {
       type: "string",
-      description: "Action to perform: 'listTags' (discover tags), 'list' (browse articles), 'get' (read article), 'create' (new article), 'update' (replace entire content), 'appendContent' (add to end), 'prependContent' (add to beginning), 'replaceInContent' (find/replace text), 'getChildren' (get child articles), 'getParent' (get parent article), 'delete' (remove article)",
-      enum: ["listTags", "list", "get", "create", "update", "appendContent", "prependContent", "replaceInContent", "getChildren", "getParent", "delete"],
+      description: "Action to perform: 'listTags' (discover tags), 'list' (browse articles), 'get' (read article), 'create' (new article), 'update' (replace entire content), 'appendContent' (add to end), 'prependContent' (add to beginning), 'replaceInContent' (find/replace text), 'getChildren' (get child articles), 'getParent' (get parent article), 'delete' (remove article), 'setParent' (link child under parent), 'removeParent' (make article top-level)",
+      enum: ["listTags", "list", "get", "create", "update", "appendContent", "prependContent", "replaceInContent", "getChildren", "getParent", "delete", "setParent", "removeParent"],
       required: true
     },
     skip: {
@@ -102,7 +105,12 @@ registerTool(
     },
     parentArticleId: {
       type: "string",
-      description: "Parent article ID (e.g., 'NP-A-1') to create hierarchical article structures. For 'create': creates article as child of parent. For 'update': moves article to new parent (use null to make top-level). Optional - omit to create/keep as top-level article.",
+      description: "Parent article ID (e.g., 'NP-A-1') to create hierarchical article structures. For 'create': creates article as child of parent. For 'update': moves article to new parent (use null to make top-level). For 'setParent': the parent to link to (required). Optional - omit to create/keep as top-level article.",
+      required: false
+    },
+    childArticleId: {
+      type: "string",
+      description: "Article ID to act on as the child. Required for 'setParent' (article to link under parent) and 'removeParent' (article to make top-level).",
       required: false
     },
     addWhitespace: {
@@ -112,7 +120,7 @@ registerTool(
       required: false
     }
   },
-  async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith, parentArticleId, addWhitespace }) => {
+  async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith, parentArticleId, childArticleId, addWhitespace }) => {
     const articles = getRepositoryContainer().articles;
 
     switch (action) {
@@ -237,8 +245,44 @@ registerTool(
         await articles.delete(articleId);
         return { success: true, message: `Article ${articleId} deleted successfully. This operation cannot be undone.` };
 
+      case "setParent": {
+        if (!childArticleId) throw new MCPError("childArticleId is required for 'setParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CHILD_ID", suggestions: ["Provide childArticleId parameter to specify which article should be the child"] });
+        if (!parentArticleId) throw new MCPError("parentArticleId is required for 'setParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PARENT_ID", suggestions: ["Provide parentArticleId parameter to specify which article should be the parent", "Use 'removeParent' action if you want to unlink the article instead"] });
+
+        if (childArticleId === parentArticleId) {
+          throw new MCPError("Cannot link article to itself as parent", ErrorType.PARAMETER_ERROR, {
+            code: "SELF_REFERENCE",
+            details: { childArticleId, parentArticleId },
+            suggestions: ["Choose a different parent article", "An article cannot be its own parent"]
+          });
+        }
+
+        try {
+          const updatedArticle = await articles.setParent(childArticleId, parentArticleId);
+          return { success: true, message: `Article ${childArticleId} is now a child of ${parentArticleId}`, article: updatedArticle };
+        } catch (error) {
+          if (error instanceof MCPError) {
+            if (error.details?.code === "CIRCULAR_REFERENCE") {
+              throw new MCPError(
+                `Cannot link ${childArticleId} under ${parentArticleId}: would create circular reference in article hierarchy`,
+                ErrorType.PARAMETER_ERROR,
+                { code: "CIRCULAR_REFERENCE", details: { childArticleId, parentArticleId }, suggestions: ["Choose a different parent article that is not a descendant of the child", "Remove the existing parent-child relationship first using 'removeParent'"] }
+              );
+            }
+            throw error;
+          }
+          throw error;
+        }
+      }
+
+      case "removeParent": {
+        if (!childArticleId) throw new MCPError("childArticleId is required for 'removeParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CHILD_ID", suggestions: ["Provide childArticleId parameter to specify which article should be made top-level"] });
+        const updatedArticle = await articles.removeParent(childArticleId);
+        return { success: true, message: `Article ${childArticleId} is now a top-level article (parent removed)`, article: updatedArticle };
+      }
+
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: listTags, list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete`);
+        throw new Error(`Invalid action: ${action}. Must be one of: listTags, list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete, setParent, removeParent`);
     }
   },
   {

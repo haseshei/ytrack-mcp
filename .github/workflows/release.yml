@@ -39,18 +39,20 @@ jobs:
 
       - name: Provision YouTrack
         run: |
+          echo "pwd: $(pwd)"
+          echo "file exists: $([ -f packages/e2e/provisioning/setup-youtrack.ts ] && echo YES || echo NO)"
+          echo "=== tsx one-liner test ==="
+          node_modules/.bin/tsx -e "console.log('stdout-ok'); process.stderr.write('stderr-ok\n');" \
+            1>/tmp/tsx_out.txt 2>/tmp/tsx_err.txt
+          echo "one-liner exit: $? | out: $(cat /tmp/tsx_out.txt) | err: $(cat /tmp/tsx_err.txt)"
+          echo "=== main script ==="
           set +e
           node_modules/.bin/tsx packages/e2e/provisioning/setup-youtrack.ts \
             1>/tmp/yt_stdout.txt 2>/tmp/yt_stderr.txt
           TSX_EXIT=$?
-          echo "tsx exit: $TSX_EXIT"
-          echo "stdout bytes: $(wc -c < /tmp/yt_stdout.txt)"
-          echo "stderr bytes: $(wc -c < /tmp/yt_stderr.txt)"
-          echo "=== stderr ==="
-          cat /tmp/yt_stderr.txt
-          echo "=== stdout ==="
-          cat /tmp/yt_stdout.txt
-          echo "=== end ==="
+          echo "tsx exit: $TSX_EXIT | stdout: $(wc -c < /tmp/yt_stdout.txt)b | stderr: $(wc -c < /tmp/yt_stderr.txt)b"
+          echo "=== stderr ===" && cat /tmp/yt_stderr.txt
+          echo "=== stdout ===" && cat /tmp/yt_stdout.txt
           set -e
           [ "$TSX_EXIT" -eq 0 ] || exit $TSX_EXIT
           grep -E '^[A-Z_][A-Z0-9_]*=.+' /tmp/yt_stdout.txt >> "$GITHUB_ENV"
@@ -60,12 +62,13 @@ jobs:
 
       - name: Mask and verify provisioning
         run: |
-          YT_TOKEN_VAL=$(grep '^YT_TOKEN=' /tmp/yt_env.txt | cut -d= -f2-)
+          YT_TOKEN_VAL=$(grep '^YT_TOKEN=' /tmp/yt_stdout.txt | cut -d= -f2-)
           echo "::add-mask::$YT_TOKEN_VAL"
           test -n "$YT_TOKEN_VAL" || (echo "YT_TOKEN not set — provisioning failed" && exit 1)
 
       - name: Run e2e tests
         run: npm test -w @youtrack-mcp/e2e
+        # workspace name stays @youtrack-mcp/e2e (only the server was renamed)
         env:
           YT_BASE: ${{ env.YT_BASE }}
           YT_TOKEN: ${{ env.YT_TOKEN }}

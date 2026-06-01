@@ -21,6 +21,8 @@ import { fetch } from 'undici';
 
 const BASE = (process.env.YT_BASE ?? 'http://localhost:8080').replace(/\/$/, '');
 const CONTAINER = process.env.YT_CONTAINER ?? 'youtrack';
+
+process.stderr.write(`[setup-youtrack] v1 starting. BASE=${BASE} NODE=${process.version}\n`);
 const ADMIN_LOGIN = 'admin';
 const ADMIN_PASSWORD = process.env.YT_ADMIN_PASSWORD ?? 'YouTrack_CI_2024!';
 const PROJECT_SHORT = process.env.YT_PROJECT ?? 'CI';
@@ -382,7 +384,9 @@ async function main() {
   console.log(`YT_PROJECT=${PROJECT_SHORT}`);
 }
 
-main().catch(e => {
-  process.stderr.write(`\nProvisioning failed: ${e.message}\n`);
+try {
+  await main();
+} catch (e) {
+  process.stderr.write(`\nProvisioning failed: ${(e as Error).message}\n`);
   process.exit(1);
-});
+}

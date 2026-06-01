@@ -92,8 +92,7 @@ export class YouTrackClient {
               url: path,
               method: options.method || 'GET',
               statusCode: res.statusCode,
-              responseBody: text,
-              requestBody: body
+              responseBody: text
             },
             suggestions: this.getErrorSuggestions(res.statusCode)
           }
@@ -416,7 +415,6 @@ export class YouTrackClient {
     const transformed: YouTrackIssue = {
       ...issue,
       isOverdue: this.checkIfOverdue(issue),
-      timeSpent: this.calculateTimeSpent(issue),
       state: this.extractState(issue),
       assignee: this.extractAssignee(issue)
     };
@@ -427,11 +425,6 @@ export class YouTrackClient {
     const dueDate = issue.customFields?.find((f: any) => f.name === 'Due Date')?.value;
     if (!dueDate) return false;
     return new Date(dueDate) < new Date();
-  }
-
-  private calculateTimeSpent(issue: any): number {
-    // This would need to be calculated from work items in a real implementation
-    return 0;
   }
 
   private extractState(issue: any): string | undefined {

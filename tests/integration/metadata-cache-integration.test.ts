@@ -414,9 +414,11 @@ describe('Metadata Cache Integration', () => {
         });
 
         const stats = getCacheStats();
-        
-        // Should have some cache hits (concurrent requests may race)
-        expect(stats.hits + stats.misses).toBe(5);
+
+        // Only 1 miss is counted: the first caller that initiates the fetch.
+        // The 4 coalesced callers await the in-flight promise without
+        // incrementing the miss counter (fix for I7).
+        expect(stats.misses).toBe(1);
       } catch (error) {
         // If project doesn't exist, that's okay
         if (error instanceof Error && !error.message.includes('Project not found')) {

@@ -114,8 +114,8 @@ export class RetryableOperation<T> {
         // Wait before next retry
         await this.sleep(delayWithJitter);
 
-        // Increase delay for next attempt using exponential backoff
-        delay = delay * this.options.backoffMultiplier;
+        // Increase delay for next attempt using exponential backoff, capped at maxDelay
+        delay = Math.min(delay * this.options.backoffMultiplier, this.options.maxDelay);
       }
     }
 

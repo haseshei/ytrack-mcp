@@ -126,20 +126,20 @@ export class MetadataCache implements IMetadataCache {
         return entry.data as T;
       }
 
+      // In-flight deduplication: if a fetch for this key is already in progress,
+      // await the same promise instead of issuing a redundant concurrent request.
+      // Check BEFORE incrementing misses so coalesced callers don't inflate the counter.
+      if (this.pending.has(key)) {
+        logger.debug('Awaiting in-flight fetch', { key });
+        return (await this.pending.get(key)!) as T;
+      }
+
       // Cache miss - fetch data
       this.misses++;
       logger.debug('Cache miss', {
         key,
         reason: entry ? 'expired' : 'not_found',
       });
-
-      // In-flight deduplication: if a fetch for this key is already in progress,
-      // await the same promise instead of issuing a redundant concurrent request.
-      if (this.pending.has(key)) {
-        logger.debug('Awaiting in-flight fetch', { key });
-        const data = await this.pending.get(key)!;
-        return data as T;
-      }
 
       const fetchPromise = fetchFn();
       this.pending.set(key, fetchPromise);

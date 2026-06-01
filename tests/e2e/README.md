@@ -32,6 +32,9 @@ will not fail, just be reported as skipped.
 ## Adding new e2e tests
 
 1. Create `tests/e2e/<feature>.test.ts`
-2. Import `skipWithoutServer` from `./helpers/skip-without-server.js`
+2. Import helpers from `./helpers/server.js`:
+   ```ts
+   import { skipWithoutServer, ytClient } from './helpers/server.js'
+   ```
 3. Gate every `describe` with `skipIf: skipWithoutServer` (see existing tests for the pattern)
 4. Use the `ytClient()` helper to get a pre-configured `YouTrackClient`

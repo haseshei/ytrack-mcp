@@ -67,3 +67,5 @@ The review identified two error codes not handled by `isRetryableError()` in `sr
 - `ERR_HTTP2_STREAM_CANCEL` — HTTP/2 stream cancellation
 
 Both are transient and should be retried. Fix: add them to the error code check list in `retry.ts:243`.
+
+⚠️ Not yet implemented — tracked as future work.

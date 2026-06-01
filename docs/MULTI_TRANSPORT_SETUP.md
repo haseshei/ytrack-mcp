@@ -12,7 +12,7 @@ The YouTrack MCP server supports multiple transport protocols simultaneously, al
 ```
 ┌─────────────────────────────────────────────────────────┐
 │                    MCP Tool Layer                       │
-│              (12 Consolidated Tools)                    │
+│              (16 Consolidated Tools)                    │
 ├─────────────────────────────────────────────────────────┤
 │                 MCP Protocol Layer                      │
 │            (JSON-RPC 2.0 Message Handling)             │
@@ -37,55 +37,20 @@ YT_BASE=https://your-youtrack-instance.com
 YT_TOKEN=your-youtrack-token
 
 # Transport Configuration
-MCP_MODE=multi                    # Enable multi-transport mode
+STDIO_ENABLED=true               # Enable stdio transport (default: true)
+HTTP_ENABLED=true                # Enable HTTP transport (default: false)
 HTTP_PORT=3333                   # HTTP transport port
-STDIO_ENABLED=true               # Enable stdio transport
-HTTP_ENABLED=true                # Enable HTTP transport
 
 # CORS Configuration (for web-based ChatGPT)
 CORS_ORIGIN=https://chatgpt.com  # Allow ChatGPT origin
-CORS_CREDENTIALS=true            # Enable credentials
 
 # Logging
-DEBUG=mcp:*                      # Enable debug logging
-LOG_LEVEL=info                   # Set log level
+LOG_LEVEL=DEBUG                  # Set log level (ERROR, WARN, INFO, DEBUG)
 ```
 
 ### Transport-Specific Configuration
 
-#### Stdio Transport (Kiro)
-
-```typescript
-// Configuration for Kiro IDE integration
-const stdioConfig = {
-  enabled: process.env.STDIO_ENABLED !== 'false',
-  timeout: 30000,              // 30 second timeout
-  bufferSize: 1024 * 1024,     // 1MB buffer
-  encoding: 'utf8'
-};
-```
-
-#### HTTP Transport (ChatGPT)
-
-```typescript
-// Configuration for ChatGPT integration
-const httpConfig = {
-  enabled: process.env.HTTP_ENABLED !== 'false',
-  port: parseInt(process.env.HTTP_PORT || '3333'),
-  host: process.env.HTTP_HOST || '0.0.0.0',
-  cors: {
-    origin: process.env.CORS_ORIGIN || true,
-    credentials: process.env.CORS_CREDENTIALS === 'true',
-    methods: ['GET', 'POST', 'OPTIONS'],
-    headers: ['Content-Type', 'Authorization']
-  },
-  streaming: {
-    enabled: true,
-    timeout: 60000,            // 60 second timeout
-    keepAlive: true
-  }
-};
-```
+Transport behaviour is controlled entirely via environment variables. Set `STDIO_ENABLED=true` to enable the stdio transport and `HTTP_ENABLED=true` to enable the HTTP transport. Both can be enabled simultaneously for multi-transport operation.
 
 ## Setup Instructions
 
@@ -104,12 +69,11 @@ Create or update `.kiro/settings/mcp.json`:
       "env": {
         "YT_BASE": "https://your-youtrack-instance.com",
         "YT_TOKEN": "your-youtrack-token",
-        "MCP_MODE": "stdio",
         "STDIO_ENABLED": "true",
         "HTTP_ENABLED": "false"
       },
       "disabled": false,
-      "autoApprove": ["getCurrentUser", "listProjects", "searchIssues"]
+      "autoApprove": ["getCurrentUser", "manageProjects", "searchIssues"]
     }
   }
 }
@@ -138,13 +102,13 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"nam
 
 ```bash
 # Production mode
-npm start
+HTTP_ENABLED=true STDIO_ENABLED=false npm start
 
 # Development mode with debug logging
-DEBUG=mcp:* npm run dev
+LOG_LEVEL=DEBUG HTTP_ENABLED=true STDIO_ENABLED=false npm run dev
 
 # Custom port
-HTTP_PORT=8080 npm start
+HTTP_ENABLED=true STDIO_ENABLED=false HTTP_PORT=8080 npm start
 ```
 
 #### Step 2: Configure ChatGPT Integration
@@ -201,7 +165,6 @@ curl -X POST http://localhost:3333/mcp \
 # Environment configuration
 export YT_BASE=https://your-youtrack-instance.com
 export YT_TOKEN=your-youtrack-token
-export MCP_MODE=multi
 export STDIO_ENABLED=true
 export HTTP_ENABLED=true
 export HTTP_PORT=3333
@@ -221,7 +184,7 @@ npm run start:multi
 curl -X GET http://localhost:3333/health
 
 # Test stdio transport (in separate terminal)
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1.0.0"},"protocolVersion":"2025-06-18"}}' | node dist/mcp-multi-transport-server.js --stdio-only
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1.0.0"},"protocolVersion":"2025-06-18"}}' | STDIO_ENABLED=true HTTP_ENABLED=false node dist/mcp-multi-transport-server.js
 ```
 
 ## Transport-Specific Features
@@ -242,7 +205,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"nam
 
 ### Shared Features
 
-- **Same Tool Set**: Identical 12 consolidated tools across transports
+- **Same Tool Set**: Identical 16 consolidated tools across transports
 - **MCP Compliance**: Full MCP 2025-06-18 specification compliance
 - **Error Handling**: Consistent error format across transports
 - **Logging**: Unified logging with transport-specific context
@@ -254,28 +217,13 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"nam
 ```bash
 # Overall server health
 curl http://localhost:3333/health
-
-# Transport status
-curl http://localhost:3333/status
-
-# Tool availability
-curl http://localhost:3333/mcp/tools
 ```
 
 ### Logging Configuration
 
 ```bash
-# Enable all MCP debug logs
-DEBUG=mcp:*
-
-# Transport-specific logs
-DEBUG=mcp:transport:*
-
-# Protocol-specific logs  
-DEBUG=mcp:protocol:*
-
-# Tool execution logs
-DEBUG=mcp:tools:*
+# Enable debug logs
+LOG_LEVEL=DEBUG npm start
 ```
 
 ### Log Output Examples
@@ -292,47 +240,14 @@ DEBUG=mcp:tools:*
 
 ## Performance Optimization
 
-### Stdio Transport Optimization
+Performance tuning is done via environment variables. Key variables:
 
-```typescript
-// Optimized for IDE responsiveness
-const stdioOptimizations = {
-  responseTimeout: 2000,        // 2 second max response time
-  bufferOptimization: true,     // Optimize JSON parsing
-  connectionPooling: false,     // Single connection per session
-  caching: {
-    projectList: 300000,        // Cache projects for 5 minutes
-    userInfo: 600000           // Cache user info for 10 minutes
-  }
-};
+```bash
+BULK_UPDATE_MAX_CONCURRENT=10   # Max simultaneous YouTrack API requests for bulk ops (default: 10)
+BULK_UPDATE_BATCH_SIZE=50       # Issues per batch in bulk operations (default: 50)
 ```
 
-### HTTP Transport Optimization
-
-```typescript
-// Optimized for web integration
-const httpOptimizations = {
-  responseTimeout: 30000,       // 30 second max for complex operations
-  streaming: true,              // Enable response streaming
-  compression: true,            // Enable gzip compression
-  connectionPooling: true,      // Reuse HTTP connections
-  caching: {
-    toolList: 3600000,         // Cache tool list for 1 hour
-    schemas: 3600000           // Cache schemas for 1 hour
-  }
-};
-```
-
-### Concurrent Operation Limits
-
-```typescript
-const concurrencyLimits = {
-  maxConcurrentStdio: 10,       // Max stdio sessions
-  maxConcurrentHttp: 50,        // Max HTTP connections
-  maxToolsPerSecond: 100,       // Rate limiting
-  maxResponseSize: 10485760     // 10MB max response
-};
-```
+See [Configuration Guide](BULK_UPDATE_CONFIGURATION.md) for details.
 
 ## Security Considerations
 
@@ -346,35 +261,10 @@ YT_TOKEN=perm:your-secure-token  # Use permanent tokens
 
 ### CORS Security
 
-```typescript
-// Restrict CORS origins in production
-const corsConfig = {
-  origin: [
-    'https://chatgpt.com',
-    'https://chat.openai.com'
-  ],
-  credentials: true,
-  optionsSuccessStatus: 200
-};
-```
+Restrict allowed origins via the `CORS_ORIGIN` environment variable:
 
-### Transport Security
-
-```typescript
-// Stdio transport security
-const stdioSecurity = {
-  validateInput: true,          // Validate all JSON-RPC input
-  sanitizeOutput: true,         // Sanitize sensitive data
-  sessionTimeout: 3600000       // 1 hour session timeout
-};
-
-// HTTP transport security
-const httpSecurity = {
-  rateLimiting: true,           // Enable rate limiting
-  requestSizeLimit: 1048576,    // 1MB request limit
-  headerValidation: true,       // Validate HTTP headers
-  ipWhitelist: []              // Optional IP whitelist
-};
+```bash
+CORS_ORIGIN=https://chatgpt.com npm start
 ```
 
 ## Troubleshooting
@@ -436,9 +326,6 @@ export CORS_ORIGIN=https://chatgpt.com
 # Check YouTrack API response times
 time curl -H "Authorization: Bearer $YT_TOKEN" "$YT_BASE/api/issues?top=1"
 
-# Increase tool timeout
-export TOOL_TIMEOUT=60000
-
 # Check network connectivity
 ping your-youtrack-instance.com
 ```
@@ -446,34 +333,29 @@ ping your-youtrack-instance.com
 ### Debug Commands
 
 ```bash
-# Test individual transports
-npm run test:stdio
-npm run test:http
+# Run unit and integration tests
+npm test
 
-# Test tool execution
-npm run test:tools
-
-# Test MCP compliance
-npm run test:mcp
-
-# Full integration test
-npm run test:integration
+# Run e2e tests (requires live YouTrack instance with YT_BASE and YT_TOKEN set)
+npm run test:e2e
 ```
 
 ### Log Analysis
 
+Server logs are written to stderr. Pipe or redirect stderr to analyse them:
+
 ```bash
 # Filter transport logs
-grep "Transport" logs/mcp-server.log
+node dist/mcp-multi-transport-server.js 2>&1 | grep "Transport"
 
 # Filter tool execution logs
-grep "Tool.*completed" logs/mcp-server.log
+node dist/mcp-multi-transport-server.js 2>&1 | grep "Tool.*completed"
 
 # Filter error logs
-grep "ERROR" logs/mcp-server.log | tail -20
+node dist/mcp-multi-transport-server.js 2>&1 | grep "ERROR" | tail -20
 
-# Monitor real-time logs
-tail -f logs/mcp-server.log | grep -E "(ERROR|WARN|Transport|Tool)"
+# Monitor real-time logs (with PM2)
+pm2 logs youtrack-mcp
 ```
 
 ## Production Deployment
@@ -493,7 +375,8 @@ COPY docs/ ./docs/
 EXPOSE 3333
 
 ENV NODE_ENV=production
-ENV MCP_MODE=multi
+ENV STDIO_ENABLED=true
+ENV HTTP_ENABLED=true
 ENV HTTP_PORT=3333
 
 CMD ["node", "dist/mcp-multi-transport-server.js"]
@@ -511,7 +394,8 @@ services:
     environment:
       - YT_BASE=${YT_BASE}
       - YT_TOKEN=${YT_TOKEN}
-      - MCP_MODE=multi
+      - STDIO_ENABLED=true
+      - HTTP_ENABLED=true
       - HTTP_PORT=3333
       - CORS_ORIGIN=https://chatgpt.com
     restart: unless-stopped

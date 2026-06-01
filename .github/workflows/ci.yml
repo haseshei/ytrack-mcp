@@ -23,7 +23,7 @@ jobs:
         run: npm ci
 
       - name: Build
-        run: npm run build -w @youtrack-mcp/server
+        run: npm run build -w ytrack-mcp
 
       - name: Test
-        run: npm test -w @youtrack-mcp/server
+        run: npm test -w ytrack-mcp

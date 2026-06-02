@@ -2,7 +2,16 @@
   "name": "youtrack-mcp-workspace",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "workspaces": [
     "packages/*"
-  ]
+  ],
+  "devDependencies": {
+    "@commitlint/cli": "^20.5.3",
+    "@commitlint/config-conventional": "^20.5.3",
+    "husky": "^9.1.7"
+  },
+  "scripts": {
+    "prepare": "node -e \"if (process.env.CI !== 'true') require('child_process').execSync('husky', {stdio: 'inherit'})\""
+  }
 }

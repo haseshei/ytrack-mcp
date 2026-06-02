@@ -11,21 +11,21 @@ import {
   type BulkUpdateInput,
   type BulkUpdateOptions,
   type UpdateFunction,
-} from '../../src/performance/bulk-update-orchestrator.js';
+} from '../../src/bulk/bulk-update-orchestrator.js';
 import {
   IConcurrencyLimiter,
   type ConcurrencyConfig,
-} from '../../src/performance/concurrency-limiter.js';
+} from '../../src/bulk/concurrency-limiter.js';
 import {
   IBatchProcessor,
   type BatchConfig,
-} from '../../src/performance/batch-processor.js';
+} from '../../src/bulk/batch-processor.js';
 import {
   IResponseOptimizer,
   type RawUpdateResult,
   type BulkUpdateResult,
   type ResponseFormat,
-} from '../../src/performance/response-optimizer.js';
+} from '../../src/bulk/response-optimizer.js';
 
 /**
  * Mock Concurrency Limiter for testing

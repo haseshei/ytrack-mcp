@@ -18,9 +18,9 @@ import { TIMEOUTS, BUFFER_SIZES, NETWORK, RATE_LIMIT, TIME } from "./config/inde
 import { createLogger, LogLevel } from "./logging/logger.js";
 import { getToolsObject, getMcpSchemas } from "./tools/index.js";
 import { warmupCache, getMetadataCache } from "./youtrack/metadata-cache-integration.js";
-import { validateAndLogBulkUpdateConfig } from "./performance/config-validator.js";
+import { validateAndLogBulkUpdateConfig } from "./bulk/config-validator.js";
 import { BULK_UPDATE_CONFIG } from "./config/index.js";
-import { ConnectionPool } from "./performance/connection-pool.js";
+import { ConnectionPool } from "./youtrack/connection-pool.js";
 import { getYouTrackClient } from "./youtrack/client.js";
 import { setRepositoryContainer } from "./ports/container.js";
 import { YouTrackIssueRepository } from "./adapters/youtrack/youtrack-issue-repository.js";
@@ -36,7 +36,7 @@ assertEnv("YT_TOKEN");
 
 // Configuration from environment variables
 const STDIO_ENABLED = process.env.STDIO_ENABLED !== "false"; // Default: enabled
-const HTTP_ENABLED = process.env.HTTP_ENABLED !== "false";   // Default: enabled
+const HTTP_ENABLED = process.env.HTTP_ENABLED === "true";    // Default: disabled (opt-in)
 const HTTP_PORT = Number(process.env.HTTP_PORT || NETWORK.DEFAULT_HTTP_PORT);
 const HTTP_HOST = process.env.HTTP_HOST || NETWORK.DEFAULT_HTTP_HOST;
 const CORS_ORIGIN = process.env.CORS_ORIGIN;

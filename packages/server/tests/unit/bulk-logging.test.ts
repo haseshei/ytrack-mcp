@@ -8,10 +8,10 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { ConcurrencyLimiter } from '../../src/performance/concurrency-limiter.js';
-import { BatchProcessor } from '../../src/performance/batch-processor.js';
-import { MetadataCache } from '../../src/performance/metadata-cache.js';
-import { BulkUpdateOrchestrator } from '../../src/performance/bulk-update-orchestrator.js';
+import { ConcurrencyLimiter } from '../../src/bulk/concurrency-limiter.js';
+import { BatchProcessor } from '../../src/bulk/batch-processor.js';
+import { MetadataCache } from '../../src/cache/metadata-cache.js';
+import { BulkUpdateOrchestrator } from '../../src/bulk/bulk-update-orchestrator.js';
 
 describe('Performance Component Logging', () => {
   let consoleErrorSpy: any;

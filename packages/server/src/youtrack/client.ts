@@ -6,7 +6,7 @@ import { MCPError, ErrorType } from "../error-handling.js";
 import { HTTP_STATUS, TIMEOUTS } from "../config/index.js";
 import { Logger, createLogger, LogLevel } from "../logging/logger.js";
 import { withRetry } from "./retry.js";
-import { IConnectionPool, PooledConnection } from "../performance/connection-pool.js";
+import { IConnectionPool, PooledConnection } from "./connection-pool.js";
 
 export class YouTrackClient {
   private config: YouTrackConfig;

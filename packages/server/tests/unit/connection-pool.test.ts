@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ConnectionPool, type ConnectionPoolConfig } from '../../src/performance/connection-pool.js';
+import { ConnectionPool, type ConnectionPoolConfig } from '../../src/youtrack/connection-pool.js';
 
 describe('ConnectionPool', () => {
   let pool: ConnectionPool;

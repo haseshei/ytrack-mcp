@@ -5,7 +5,7 @@
  * redundant API calls and improve performance.
  */
 
-import { MetadataCache, IMetadataCache } from '../performance/metadata-cache.js';
+import { MetadataCache, IMetadataCache } from '../cache/metadata-cache.js';
 import { getYouTrackClient } from './client.js';
 import { Project } from './types.js';
 import { MCPError, ErrorType } from '../error-handling.js';

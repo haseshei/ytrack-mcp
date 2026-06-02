@@ -10,11 +10,11 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { BulkUpdateOrchestrator } from '../../src/performance/bulk-update-orchestrator.js';
-import { ConnectionPool } from '../../src/performance/connection-pool.js';
-import { MetadataCache } from '../../src/performance/metadata-cache.js';
-import { BatchProcessor } from '../../src/performance/batch-processor.js';
-import { ConcurrencyLimiter } from '../../src/performance/concurrency-limiter.js';
+import { BulkUpdateOrchestrator } from '../../src/bulk/bulk-update-orchestrator.js';
+import { ConnectionPool } from '../../src/youtrack/connection-pool.js';
+import { MetadataCache } from '../../src/cache/metadata-cache.js';
+import { BatchProcessor } from '../../src/bulk/batch-processor.js';
+import { ConcurrencyLimiter } from '../../src/bulk/concurrency-limiter.js';
 
 describe('Error Handling and Resilience', () => {
   describe('Partial Update Failures', () => {

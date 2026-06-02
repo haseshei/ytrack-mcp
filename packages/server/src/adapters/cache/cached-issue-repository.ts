@@ -20,7 +20,7 @@
 
 import { IIssueRepository, BulkUpdateInput } from "../../ports/issue-repository.js";
 import { YouTrackIssue } from "../../youtrack/types.js";
-import { IMetadataCache } from "../../performance/metadata-cache.js";
+import { IMetadataCache } from "../../cache/metadata-cache.js";
 
 export class CachedIssueRepository implements IIssueRepository {
   constructor(

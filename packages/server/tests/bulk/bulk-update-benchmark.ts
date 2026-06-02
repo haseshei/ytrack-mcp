@@ -9,7 +9,7 @@
 
 import { bulkUpdateIssues } from '../../src/youtrack/issues.js';
 import { BulkUpdateInput } from '../../src/youtrack/types.js';
-import { BulkUpdateOptions } from '../../src/performance/bulk-update-orchestrator.js';
+import { BulkUpdateOptions } from '../../src/bulk/bulk-update-orchestrator.js';
 
 /**
  * Performance metrics for a benchmark run

@@ -11,7 +11,7 @@ import {
   FixedBatchStrategy,
   type BatchConfig,
   type IBatchStrategy 
-} from '../../src/performance/batch-processor.js';
+} from '../../src/bulk/batch-processor.js';
 
 describe('BatchProcessor', () => {
   describe('Configuration', () => {

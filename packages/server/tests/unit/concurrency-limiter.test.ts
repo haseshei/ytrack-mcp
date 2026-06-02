@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ConcurrencyLimiter, type ConcurrencyConfig } from '../../src/performance/concurrency-limiter.js';
+import { ConcurrencyLimiter, type ConcurrencyConfig } from '../../src/bulk/concurrency-limiter.js';
 
 describe('ConcurrencyLimiter', () => {
   let limiter: ConcurrencyLimiter;

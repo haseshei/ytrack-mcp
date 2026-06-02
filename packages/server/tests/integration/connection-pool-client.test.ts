@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { YouTrackClient, resetYouTrackClient } from '../../src/youtrack/client.js';
-import { ConnectionPool, IConnectionPool } from '../../src/performance/connection-pool.js';
+import { ConnectionPool, IConnectionPool } from '../../src/youtrack/connection-pool.js';
 import { createLogger, LogLevel } from '../../src/logging/logger.js';
 
 // Provide a controlled undici mock so the test is self-contained and immune to

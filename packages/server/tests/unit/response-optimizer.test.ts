@@ -10,7 +10,7 @@ import {
   ResponseOptimizer,
   type RawUpdateResult,
   type ResponseFormat 
-} from '../../src/performance/response-optimizer.js';
+} from '../../src/bulk/response-optimizer.js';
 
 describe('ResponseOptimizer', () => {
   describe('Compact Format', () => {

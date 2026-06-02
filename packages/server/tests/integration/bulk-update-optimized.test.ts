@@ -11,7 +11,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { bulkUpdateIssues } from '../../src/youtrack/issues.js';
 import { mockYouTrackAPI, setupMockEnvironment, cleanupMockEnvironment, mockIssues } from '../helpers/mock-youtrack.js';
 import { BulkUpdateInput } from '../../src/youtrack/types.js';
-import { BulkUpdateOptions } from '../../src/performance/bulk-update-orchestrator.js';
+import { BulkUpdateOptions } from '../../src/bulk/bulk-update-orchestrator.js';
 
 // vi.mock must be at module level so Vitest can hoist it. The mockYouTrackAPI()
 // helper also calls vi.mock but that call is inside a function and won't be hoisted.

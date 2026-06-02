@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { MetadataCache, type CacheConfig } from '../../src/performance/metadata-cache.js';
+import { MetadataCache, type CacheConfig } from '../../src/cache/metadata-cache.js';
 
 describe('MetadataCache', () => {
   let cache: MetadataCache;

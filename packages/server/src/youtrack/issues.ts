@@ -10,7 +10,7 @@ import { findProjectByKeyCached } from "./metadata-cache-integration.js";
 import { 
   BulkUpdateOrchestrator, 
   BulkUpdateOptions as OrchestratorOptions 
-} from "../performance/bulk-update-orchestrator.js";
+} from "../bulk/bulk-update-orchestrator.js";
 
 const client = () => getYouTrackClient();
 const logger = createLogger('YouTrackIssues', LogLevel.INFO);

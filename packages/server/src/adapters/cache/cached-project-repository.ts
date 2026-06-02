@@ -22,7 +22,7 @@ import {
   ProjectCreationResult,
   ProjectCapabilities,
 } from "../../youtrack/projects.js";
-import { IMetadataCache } from "../../performance/metadata-cache.js";
+import { IMetadataCache } from "../../cache/metadata-cache.js";
 
 export class CachedProjectRepository implements IProjectRepository {
   constructor(

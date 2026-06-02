@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { validateBulkUpdateConfig, logBulkUpdateConfig, validateAndLogBulkUpdateConfig } from '../../src/performance/config-validator.js';
+import { validateBulkUpdateConfig, logBulkUpdateConfig, validateAndLogBulkUpdateConfig } from '../../src/bulk/config-validator.js';
 import { ConfigurationError } from '../../src/config/environment.js';
 import type {
   BulkUpdateConcurrencyConfig,

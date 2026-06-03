@@ -232,13 +232,13 @@ registerTool(
     updateFields: {
       type: "array",
       description:
-        "Field updates to apply to all issues (uniform mode). Each field specifies name and value.",
+        "Field updates to apply to all issues (uniform mode). Use manageProjects getFieldValues to discover valid field names and values for the project before bulk-updating.",
       required: false,
       items: {
         type: "object",
         properties: {
-          name: { type: "string", description: "Field name" },
-          value: { type: "string", description: "New field value" },
+          name: { type: "string", description: "Field name (e.g., 'State', 'Priority', 'Assignee')" },
+          value: { type: "string", description: "New field value — must exactly match a valid value for this field" },
         },
         required: ["name", "value"],
       },

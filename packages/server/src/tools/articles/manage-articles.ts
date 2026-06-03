@@ -125,7 +125,7 @@ registerTool(
 
     switch (action) {
       case "listTags":
-        if (!projectKey) throw new Error("projectKey is required for 'listTags' action");
+        if (!projectKey) throw new MCPError("projectKey is required for 'listTags' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
         return articles.listProjectTags(projectKey);
 
       case "list": {
@@ -139,7 +139,7 @@ registerTool(
       }
 
       case "get": {
-        if (!articleId) throw new Error("articleId is required for 'get' action");
+        if (!articleId) throw new MCPError("articleId is required for 'get' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
 
         const article = await articles.get(articleId);
 
@@ -164,7 +164,7 @@ registerTool(
       }
 
       case "create": {
-        if (!projectKey || !summary) throw new Error("projectKey and summary are required for 'create' action");
+        if (!projectKey || !summary) throw new MCPError("projectKey and summary are required for 'create' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
         const createdArticle = await articles.create({ projectKey, summary, content, tags, parentArticleId });
         return {
           article: createdArticle,
@@ -176,13 +176,13 @@ registerTool(
       }
 
       case "update": {
-        if (!articleId) throw new Error("articleId is required for 'update' action");
+        if (!articleId) throw new MCPError("articleId is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
         const updates: any = {};
         if (summary !== undefined) updates.summary = summary;
         if (content !== undefined) updates.content = content;
         if (tags !== undefined) updates.tags = tags;
         if (parentArticleId !== undefined) updates.parentArticleId = parentArticleId;
-        if (Object.keys(updates).length === 0) throw new Error("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action");
+        if (Object.keys(updates).length === 0) throw new MCPError("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action", ErrorType.PARAMETER_ERROR, { code: "NO_FIELDS_TO_UPDATE" });
         const updatedArticle = await articles.update(articleId, updates);
         return {
           article: updatedArticle,
@@ -194,8 +194,8 @@ registerTool(
       }
 
       case "appendContent": {
-        if (!articleId) throw new Error("articleId is required for 'appendContent' action");
-        if (!content) throw new Error("content is required for 'appendContent' action - provide the text to append");
+        if (!articleId) throw new MCPError("articleId is required for 'appendContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
+        if (!content) throw new MCPError("content is required for 'appendContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CONTENT" });
         const appendedArticle = await articles.appendContent(articleId, content, addWhitespace ?? true);
         return {
           article: appendedArticle,
@@ -207,8 +207,8 @@ registerTool(
       }
 
       case "prependContent": {
-        if (!articleId) throw new Error("articleId is required for 'prependContent' action");
-        if (!content) throw new Error("content is required for 'prependContent' action - provide the text to prepend");
+        if (!articleId) throw new MCPError("articleId is required for 'prependContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
+        if (!content) throw new MCPError("content is required for 'prependContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CONTENT" });
         const prependedArticle = await articles.prependContent(articleId, content, addWhitespace ?? true);
         return {
           article: prependedArticle,
@@ -220,8 +220,8 @@ registerTool(
       }
 
       case "replaceInContent": {
-        if (!articleId) throw new Error("articleId is required for 'replaceInContent' action");
-        if (!searchText || !replaceWith) throw new Error("searchText and replaceWith are required for 'replaceInContent' action");
+        if (!articleId) throw new MCPError("articleId is required for 'replaceInContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
+        if (!searchText || !replaceWith) throw new MCPError("searchText and replaceWith are required for 'replaceInContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
         const replacedArticle = await articles.replaceInContent(articleId, searchText, replaceWith);
         return {
           article: replacedArticle,
@@ -233,15 +233,15 @@ registerTool(
       }
 
       case "getChildren":
-        if (!articleId) throw new Error("articleId is required for 'getChildren' action");
+        if (!articleId) throw new MCPError("articleId is required for 'getChildren' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
         return articles.getChildren(articleId);
 
       case "getParent":
-        if (!articleId) throw new Error("articleId is required for 'getParent' action");
+        if (!articleId) throw new MCPError("articleId is required for 'getParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
         return articles.getParent(articleId);
 
       case "delete":
-        if (!articleId) throw new Error("articleId is required for 'delete' action");
+        if (!articleId) throw new MCPError("articleId is required for 'delete' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
         await articles.delete(articleId);
         return { success: true, message: `Article ${articleId} deleted successfully. This operation cannot be undone.` };
 
@@ -282,7 +282,7 @@ registerTool(
       }
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: listTags, list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete, setParent, removeParent`);
+        throw new MCPError(`Invalid action: ${action}. Must be one of: listTags, list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete, setParent, removeParent`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION" });
     }
   },
   {

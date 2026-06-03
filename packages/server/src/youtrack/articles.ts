@@ -19,24 +19,13 @@ interface TagCacheEntry {
   timestamp: number;
 }
 
-/**
- * In-memory cache for project tags
- */
 const tagCache = new Map<string, TagCacheEntry>();
-
-/**
- * Tag cache time-to-live (5 minutes)
- */
 const TAG_CACHE_TTL = 5 * 60 * 1000;
+const GLOBAL_TAG_CACHE_KEY = '__global__';
 
-/**
- * Invalidate cached tags for a specific project.
- * Called by invalidateProjectCache() in metadata-cache-integration.ts
- * to keep the tag cache coordinated with the metadata cache.
- */
-export function invalidateTagCache(projectId: string): void {
-  tagCache.delete(projectId);
-  logger.debug('Tag cache invalidated', { projectId });
+export function invalidateTagCache(_projectId: string): void {
+  tagCache.delete(GLOBAL_TAG_CACHE_KEY);
+  logger.debug('Tag cache invalidated');
 }
 
 /**
@@ -51,10 +40,6 @@ export async function listProjectTags(projectKey: string): Promise<YouTrackTag[]
   try {
     logger.debug('Listing project tags', { projectKey });
     
-    // Tags in YouTrack are global (not per-project). Use a single shared cache key.
-    const GLOBAL_TAG_CACHE_KEY = '__global__';
-
-    // Check tag cache
     const cached = tagCache.get(GLOBAL_TAG_CACHE_KEY);
     if (cached && (Date.now() - cached.timestamp) < TAG_CACHE_TTL) {
       logger.debug('Using cached tags', { projectKey, count: cached.tags.length });

@@ -4,6 +4,7 @@ import { registerTool } from "../registry.js";
 import { getRepositoryContainer } from "../../ports/container.js";
 import { ProjectCreationOptions } from "../../youtrack/projects.js";
 import { VALIDATION } from "../../config/index.js";
+import { MCPError, ErrorType } from "../../error-handling.js";
 
 registerTool(
   "manageProjects",
@@ -111,7 +112,7 @@ registerTool(
         return projects.list();
 
       case "get": {
-        if (!projectKey) throw new Error("projectKey is required for 'get' action");
+        if (!projectKey) throw new MCPError("projectKey is required for 'get' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
 
         const project = await projects.get(projectKey);
         const result: any = { ...project };
@@ -126,18 +127,18 @@ registerTool(
       }
 
       case "assessCapabilities":
-        if (!projectKey) throw new Error("projectKey is required for 'assessCapabilities' action");
+        if (!projectKey) throw new MCPError("projectKey is required for 'assessCapabilities' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
         return projects.assessCapabilities(projectKey);
 
       case "create": {
-        if (!name || !key || !lead) throw new Error("name, key, and lead are required for 'create' action");
+        if (!name || !key || !lead) throw new MCPError("name, key, and lead are required for 'create' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
 
         const createOptions: ProjectCreationOptions = { name, key, description, template, workflow, visibility, lead, createAgileBoard };
         return projects.create(createOptions);
       }
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: list, get, create, assessCapabilities, currentUser`);
+        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["list", "get", "create", "assessCapabilities", "currentUser"] } });
     }
   },
   {

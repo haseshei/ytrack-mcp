@@ -3,6 +3,7 @@
 import { registerTool } from "../registry.js";
 // TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
 import { VALIDATION } from "../../config/index.js";
+import { MCPError, ErrorType } from "../../error-handling.js";
 
 registerTool(
   "manageComments",
@@ -41,27 +42,27 @@ registerTool(
       }
 
       case "add": {
-        if (!text) throw new Error("text is required for 'add' action");
+        if (!text) throw new MCPError("text is required for 'add' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_TEXT" });
         const { addComment } = await import("../../youtrack/comments.js");
         return addComment(issueId, text);
       }
 
       case "update": {
-        if (!commentId) throw new Error("commentId is required for 'update' action");
-        if (!text) throw new Error("text is required for 'update' action");
+        if (!commentId) throw new MCPError("commentId is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_COMMENT_ID" });
+        if (!text) throw new MCPError("text is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_TEXT" });
         const { updateComment } = await import("../../youtrack/comments.js");
         return updateComment(issueId, commentId, text);
       }
 
       case "delete": {
-        if (!commentId) throw new Error("commentId is required for 'delete' action");
+        if (!commentId) throw new MCPError("commentId is required for 'delete' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_COMMENT_ID" });
         const { deleteComment } = await import("../../youtrack/comments.js");
         await deleteComment(issueId, commentId);
         return { success: true, message: `Comment ${commentId} deleted successfully` };
       }
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: get, add, update, delete`);
+        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["get", "add", "update", "delete"] } });
     }
   },
   {

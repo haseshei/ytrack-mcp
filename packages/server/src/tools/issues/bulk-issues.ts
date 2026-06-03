@@ -14,6 +14,7 @@ import { getRepositoryContainer } from "../../ports/container.js";
 // TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
 import * as Issues from "../../youtrack/issues.js";
 import { createLink } from "../../youtrack/issue-links.js";
+import { getYouTrackClient } from "../../youtrack/client.js";
 import {
   validateProjectKey,
   validateIssueSummary,
@@ -348,7 +349,7 @@ registerTool(
         results.forEach((result, index) => {
           if (result.status === "fulfilled") {
             const { issue } = result.value;
-            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${process.env.YT_BASE}/issue/${issue.idReadable}` });
+            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${getYouTrackClient().getBaseUrl()}/issue/${issue.idReadable}` });
             logger.debug("Issue created", { index, issueId: issue.idReadable });
           } else {
             const errorMessage = result.reason instanceof Error ? result.reason.message : String(result.reason);
@@ -427,7 +428,7 @@ registerTool(
         creationResults.forEach((result, index) => {
           if (result.status === "fulfilled") {
             const { issue, originalSummary, parentRef } = result.value;
-            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${process.env.YT_BASE}/issue/${issue.idReadable}`, parent: parentRef });
+            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${getYouTrackClient().getBaseUrl()}/issue/${issue.idReadable}`, parent: parentRef });
             referenceMap.set(index.toString(), issue.idReadable);
             referenceMap.set(originalSummary, issue.idReadable);
           } else {
@@ -475,7 +476,7 @@ registerTool(
         if (!mode) throw new MCPError("mode is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_MODE" });
 
         if (mode === "uniform") {
-          if (!issueIds || !updateFields) throw new Error("issueIds and updateFields are required for uniform mode");
+          if (!issueIds || !updateFields) throw new MCPError("issueIds and updateFields are required for 'uniform' mode", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
 
           const fieldsObject: Record<string, any> = {};
           for (const field of updateFields) {
@@ -492,7 +493,7 @@ registerTool(
             Object.keys(options).length > 0 ? options : undefined
           );
         } else if (mode === "per-issue") {
-          if (!updates) throw new Error("updates array is required for per-issue mode");
+          if (!updates) throw new MCPError("updates array is required for 'per-issue' mode", ErrorType.PARAMETER_ERROR, { code: "MISSING_UPDATES" });
 
           const normalizedUpdates = updates.map((u: any) => ({
             issueId: u.issueId,
@@ -509,7 +510,7 @@ registerTool(
             Object.keys(options).length > 0 ? options : undefined
           );
         } else {
-          throw new Error(`Invalid mode: ${mode}. Must be 'uniform' or 'per-issue'`);
+          throw new MCPError(`Invalid mode: ${mode}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_MODE", details: { validModes: ["uniform", "per-issue"] } });
         }
       }
 

@@ -8,18 +8,18 @@ import { MCPError, ErrorType } from "../../error-handling.js";
 
 registerTool(
   "manageProjects",
-  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, or 'currentUser' to get details about the currently authenticated user (login, full name, email, permissions).",
+  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, 'getFieldValues' to discover valid custom field values for a project (required before using searchIssues queries or bulk commands), or 'currentUser' to get details about the currently authenticated user.",
   "projects",
   {
     action: {
       type: "string",
-      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities', 'currentUser'",
-      enum: ["list", "get", "create", "assessCapabilities", "currentUser"],
+      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities', 'getFieldValues', 'currentUser'",
+      enum: ["list", "get", "create", "assessCapabilities", "getFieldValues", "currentUser"],
       required: true
     },
     projectKey: {
       type: "string",
-      description: "Project key (e.g., 'TH') - required for 'get' and 'assessCapabilities' actions",
+      description: "Project key (e.g., 'TH') - required for 'get', 'assessCapabilities', and 'getFieldValues' actions",
       pattern: "^[A-Z][A-Z0-9]*$",
       maxLength: 10,
       required: false
@@ -130,6 +130,15 @@ registerTool(
         if (!projectKey) throw new MCPError("projectKey is required for 'assessCapabilities' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
         return projects.assessCapabilities(projectKey);
 
+      case "getFieldValues": {
+        if (!projectKey) throw new MCPError("projectKey is required for 'getFieldValues' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
+        const result = await projects.getFieldValues(projectKey);
+        return {
+          ...result,
+          note: "Use these field names and values when constructing searchIssues queries or bulk commands. Multi-word values must be wrapped in {curly braces} in YouTrack Query Language, e.g. state: {In Progress}",
+        };
+      }
+
       case "create": {
         if (!name || !key || !lead) throw new MCPError("name, key, and lead are required for 'create' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
 
@@ -138,7 +147,7 @@ registerTool(
       }
 
       default:
-        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["list", "get", "create", "assessCapabilities", "currentUser"] } });
+        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["list", "get", "create", "assessCapabilities", "getFieldValues", "currentUser"] } });
     }
   },
   {

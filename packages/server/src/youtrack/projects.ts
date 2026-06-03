@@ -5,7 +5,7 @@ import { Project, User } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
 import { VALIDATION } from "../config/index.js";
 import { createLogger, LogLevel } from "../logging/logger.js";
-import { invalidateProjectCache, invalidateProjectCustomFieldsCache } from "./metadata-cache-integration.js";
+import { invalidateProjectCache, invalidateProjectCustomFieldsCache, findProjectByKeyCached, getProjectCustomFieldsCached } from "./metadata-cache-integration.js";
 
 const client = () => getYouTrackClient();
 const logger = createLogger('Projects', LogLevel.INFO);
@@ -58,6 +58,33 @@ export interface ProjectCapabilities {
     url: string;                   // Board URL
   }>;
   recommendations?: string[];      // Configuration recommendations if Agile not fully set up
+}
+
+export interface ProjectField {
+  name: string;
+  type: string;
+  values: string[];
+}
+
+export interface ProjectFieldValues {
+  projectKey: string;
+  fields: ProjectField[];
+}
+
+export async function getProjectFieldValues(projectKey: string): Promise<ProjectFieldValues> {
+  const projectId = await findProjectByKeyCached(projectKey);
+  const rawFields = await getProjectCustomFieldsCached(projectId);
+
+  const fields: ProjectField[] = rawFields.map((cf: any) => {
+    const name: string = cf.field?.name ?? cf.name ?? 'Unknown';
+    const type: string = cf.field?.fieldType?.valueType ?? cf.fieldType?.valueType ?? 'unknown';
+    const values: string[] = (cf.bundle?.values ?? [])
+      .map((v: any) => v.name as string)
+      .filter(Boolean);
+    return { name, type, values };
+  });
+
+  return { projectKey, fields };
 }
 
 export async function listProjects(): Promise<Project[]> {

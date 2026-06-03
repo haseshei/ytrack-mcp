@@ -21,6 +21,7 @@ import {
   ProjectCreationOptions,
   ProjectCreationResult,
   ProjectCapabilities,
+  ProjectFieldValues,
 } from "../../youtrack/projects.js";
 import { IMetadataCache } from "../../cache/metadata-cache.js";
 
@@ -73,6 +74,12 @@ export class CachedProjectRepository implements IProjectRepository {
     );
   }
 
+  async getFieldValues(projectKey: string): Promise<ProjectFieldValues> {
+    return this.cache.get(`project:fieldValues:${projectKey}`, () =>
+      this.inner.getFieldValues(projectKey)
+    );
+  }
+
   // ── Mutations (pass-through + cache invalidation) ────────────────────────
 
   async create(options: ProjectCreationOptions): Promise<ProjectCreationResult> {
@@ -94,6 +101,7 @@ export class CachedProjectRepository implements IProjectRepository {
       "versions",
       "stats",
       "capabilities",
+      "fieldValues",
     ]) {
       this.cache.invalidate(`project:${suffix}:${projectKey}`);
     }

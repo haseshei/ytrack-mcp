@@ -3,7 +3,7 @@
  */
 
 import { Project, User } from "../youtrack/types.js";
-import { ProjectCreationOptions, ProjectCreationResult, ProjectCapabilities } from "../youtrack/projects.js";
+import { ProjectCreationOptions, ProjectCreationResult, ProjectCapabilities, ProjectFieldValues } from "../youtrack/projects.js";
 
 export interface IProjectRepository {
   list(): Promise<Project[]>;
@@ -14,4 +14,5 @@ export interface IProjectRepository {
   getStats(projectKey: string): Promise<unknown>;
   create(options: ProjectCreationOptions): Promise<ProjectCreationResult>;
   assessCapabilities(projectKey: string): Promise<ProjectCapabilities>;
+  getFieldValues(projectKey: string): Promise<ProjectFieldValues>;
 }

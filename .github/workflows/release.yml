@@ -45,6 +45,10 @@ jobs:
             -p 8080:8080 \
             -v youtrack-data:/opt/youtrack/data \
             jetbrains/youtrack:2024.3.55417
+          # Give the container a few seconds to initialise before provisioning runs.
+          # docker exec into a container within ~250ms of start causes exit code 13
+          # (Node.js "unfinished top-level await") in our provisioning script.
+          sleep 10
 
       - name: Provision YouTrack
         run: |

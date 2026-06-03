@@ -10,6 +10,7 @@ import {
   ProjectCreationOptions,
   ProjectCreationResult,
   ProjectCapabilities,
+  ProjectFieldValues,
   listProjects,
   getProject,
   getProjectStates,
@@ -18,6 +19,7 @@ import {
   getProjectStats,
   createProject,
   assessProjectCapabilities,
+  getProjectFieldValues,
 } from "../../youtrack/projects.js";
 
 export class YouTrackProjectRepository implements IProjectRepository {
@@ -51,5 +53,9 @@ export class YouTrackProjectRepository implements IProjectRepository {
 
   async assessCapabilities(projectKey: string): Promise<ProjectCapabilities> {
     return assessProjectCapabilities(projectKey);
+  }
+
+  async getFieldValues(projectKey: string): Promise<ProjectFieldValues> {
+    return getProjectFieldValues(projectKey);
   }
 }

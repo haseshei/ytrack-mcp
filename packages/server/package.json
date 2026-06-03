@@ -1,6 +1,6 @@
 {
   "name": "ytrack-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "bin": {
     "ytrack-mcp": "dist/mcp-multi-transport-server.js"

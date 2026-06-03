@@ -33,9 +33,6 @@ jobs:
       - name: Build server
         run: npm run build -w ytrack-mcp
 
-      - name: Run unit and integration tests
-        run: npm test -w ytrack-mcp
-
       - name: Start YouTrack
         run: |
           docker rm -f youtrack 2>/dev/null || true

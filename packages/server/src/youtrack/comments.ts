@@ -20,7 +20,7 @@ export async function addComment(id: string, text: string): Promise<Comment> {
 
 export async function updateComment(issueId: string, commentId: string, text: string): Promise<Comment> {
   const comment = await client().request(
-    `/api/issues/${encodeURIComponent(issueId)}/comments/${commentId}`, 
+    `/api/issues/${encodeURIComponent(issueId)}/comments/${encodeURIComponent(commentId)}`,
     { method: "POST", body: { text } }
   );
   return comment;
@@ -28,7 +28,7 @@ export async function updateComment(issueId: string, commentId: string, text: st
 
 export async function deleteComment(issueId: string, commentId: string): Promise<void> {
   await client().request(
-    `/api/issues/${encodeURIComponent(issueId)}/comments/${commentId}`, 
+    `/api/issues/${encodeURIComponent(issueId)}/comments/${encodeURIComponent(commentId)}`,
     { method: "DELETE" }
   );
 }

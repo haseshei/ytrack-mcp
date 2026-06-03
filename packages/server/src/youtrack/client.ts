@@ -23,6 +23,10 @@ export class YouTrackClient {
     }
   }
 
+  getBaseUrl(): string {
+    return this.config.baseUrl;
+  }
+
   // Core HTTP client with retry logic for idempotent operations only.
   // Mutations (POST, PUT, DELETE, PATCH) are never retried to prevent duplicates.
   async request<T = any>(path: string, options: any = {}): Promise<T> {

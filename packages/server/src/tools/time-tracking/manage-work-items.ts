@@ -60,21 +60,19 @@ registerTool(
 
     switch (action) {
       case "add":
-        if (!minutes) throw new Error("Minutes required for add action");
+        if (!minutes) throw new MCPError("minutes is required for 'add' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_MINUTES" });
         return workItems.add(issueId, minutes, description, date, workType);
 
       case "get":
         return workItems.list(issueId);
 
       case "update":
-        if (!workItemId) throw new Error("Work item ID required for update action");
-        if (minutes === undefined) {
-          throw new MCPError("minutes is required for update action", ErrorType.VALIDATION_ERROR);
-        }
+        if (!workItemId) throw new MCPError("workItemId is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_WORK_ITEM_ID" });
+        if (minutes === undefined) throw new MCPError("minutes is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_MINUTES" });
         return workItems.update(issueId, workItemId, minutes, description);
 
       case "delete":
-        if (!workItemId) throw new Error("Work item ID required for delete action");
+        if (!workItemId) throw new MCPError("workItemId is required for 'delete' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_WORK_ITEM_ID" });
         await workItems.delete(issueId, workItemId);
         return { success: true, message: "Work item deleted" };
 
@@ -89,7 +87,7 @@ registerTool(
       }
 
       default:
-        throw new Error(`Invalid action: ${action}. Must be one of: add, get, update, delete, total`);
+        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["add", "get", "update", "delete", "total"] } });
     }
   },
   {

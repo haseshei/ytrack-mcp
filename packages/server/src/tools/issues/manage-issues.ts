@@ -15,6 +15,7 @@
 
 import { registerTool } from "../registry.js";
 import { getRepositoryContainer } from "../../ports/container.js";
+import { YouTrackIssue } from "../../youtrack/types.js";
 import {
   validateIssueCreation,
   validateProjectKey,
@@ -295,7 +296,7 @@ registerTool(
         if (!id) throw new MCPError("id is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ID" });
 
         const issueRepo = getRepositoryContainer().issues;
-        let issue: any;
+        let issue: YouTrackIssue | undefined;
 
         // Apply arbitrary field updates first
         if (fields && fields.length > 0) {

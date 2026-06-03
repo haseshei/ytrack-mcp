@@ -16,7 +16,7 @@ export class YouTrackQueryBuilder {
 
   // Project filters
   inProject(projectKey: string): this {
-    this.conditions.push(`project: ${projectKey}`);
+    this.conditions.push(`project: {${projectKey}}`);
     return this;
   }
 

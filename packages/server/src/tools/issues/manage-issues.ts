@@ -38,7 +38,7 @@ registerTool(
     "  'create'  — create a single issue in a project (use 'bulkIssues' for multiple issues at once)\n" +
     "  'get'     — fetch full details for a known issue ID; use 'search' when you do not know the ID\n" +
     "  'update'  — update any issue field, change state/assignee (workflow transition), or add a comment\n" +
-    "  'search'  — find issues by project, assignee, state, or a raw YouTrack query string\n" +
+    "  'search'  — find issues by project, assignee, state, or a raw YouTrack query string. Returns up to 42 results by default — if the response includes more matches than returned, use the 'limit' parameter or a more specific query.\n" +
     "  'link'    — create relationship links (Subtask, Depends, Relates, …) between existing issues\n" +
     "  'getAttachments' — retrieve file attachments for an issue",
   "issues",
@@ -148,7 +148,20 @@ registerTool(
     query: {
       type: "string",
       description:
-        "Raw YouTrack search query (e.g., 'project: TH #Unresolved assignee: me'). When provided, other search filters are ignored.",
+        "YouTrack Query Language string. When provided, all other search filters (project, state, assignee, etc.) are ignored.\n" +
+        "Syntax rules:\n" +
+        "  - Multi-word values MUST use {curly braces}: state: {In Progress}  NOT  state: In Progress\n" +
+        "  - Single-word values can be unquoted: state: Open  or  state: Fixed\n" +
+        "  - Field names are case-insensitive: State: = state: = STATE:\n" +
+        "Examples:\n" +
+        "  project: {MY PROJECT} state: Open          — open issues in a project\n" +
+        "  project: PROJ #{Current sprint}             — current sprint issues\n" +
+        "  assigned to: me state: {In Progress}        — my in-progress issues\n" +
+        "  project: PROJ type: Bug priority: Critical  — critical bugs\n" +
+        "  created: 2026-01-01 .. today                — issues created this year\n" +
+        "  #PROJ-123                                   — find a specific issue\n" +
+        "  project: PROJ #Unresolved assignee: me      — my unresolved issues\n" +
+        "IMPORTANT: Use manageProjects getFieldValues first to discover valid state/type/priority values for the project — using wrong values returns 0 results with no error.",
       required: false,
     },
     recent: {
@@ -171,7 +184,7 @@ registerTool(
     limit: {
       type: "integer",
       description:
-        "Maximum number of issues to return ('search' only). Defaults to project default.",
+        "Maximum number of issues to return ('search' only). Defaults to 50. Max 200. If your query matches more issues than returned, narrow the query or increase this value.",
       default: LIMITS.DEFAULT_ISSUE_LIMIT,
       minimum: LIMITS.MIN_ISSUE_LIMIT,
       maximum: LIMITS.MAX_ISSUE_LIMIT,

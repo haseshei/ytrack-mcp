@@ -67,17 +67,9 @@ export class CheckPermissionsAction {
         roles = [];
       }
     } catch (err) {
-      const isPermissionError =
-        err instanceof MCPError && err.type === ErrorType.PERMISSION_ERROR;
-      const is403 =
-        err instanceof MCPError &&
-        (err.details as any)?.statusCode === 403;
-
-      if (isPermissionError || is403) {
-        adminAccessDenied = true;
-      } else {
-        throw err;
-      }
+      // Treat any API error (403 permission denied, 404 endpoint not available on
+      // this YouTrack version, etc.) as graceful degradation rather than a hard fail.
+      adminAccessDenied = true;
     }
 
     // Build human-readable summary

@@ -2,18 +2,16 @@
 
 import { z } from "zod";
 import { ToolDefinition, ToolParam, ToolCategory } from "../youtrack/types.js";
-import { 
-  MCPToolResponse, 
-  EnhancedMCPToolDescriptor, 
+import {
+  MCPToolResponse,
+  EnhancedMCPToolDescriptor,
   OpenAIToolMetadata,
-  MCPResponseTransformer,
-  OUTPUT_SCHEMAS
+  MCPResponseTransformer
 } from "../mcp-response.js";
-import { 
-  MCPError, 
-  ErrorType, 
-  ParameterValidator, 
-  OutputValidator,
+import {
+  MCPError,
+  ErrorType,
+  ParameterValidator,
   YouTrackErrorHandler
 } from "../error-handling.js";
 
@@ -225,13 +223,13 @@ export function generateMcpSchema(params: Record<string, ToolParam>): any {
  */
 export interface EnhancedToolDefinition extends ToolDefinition {
   mcpMetadata?: {
-    title?: string;
+    title?: string | undefined;
     outputSchema?: any;
     annotations?: {
-      readOnlyHint?: boolean;
-    };
-    openaiMetadata?: OpenAIToolMetadata;
-  };
+      readOnlyHint?: boolean | undefined;
+    } | undefined;
+    openaiMetadata?: OpenAIToolMetadata | undefined;
+  } | undefined;
 }
 
 /**
@@ -390,7 +388,7 @@ export class ToolRegistry {
     const result: Record<string, EnhancedMCPToolDescriptor> = {};
     
     for (const tool of this.getAllTools()) {
-      const outputSchema = tool.mcpMetadata?.outputSchema || OUTPUT_SCHEMAS[tool.name as keyof typeof OUTPUT_SCHEMAS];
+      const outputSchema = tool.mcpMetadata?.outputSchema;
       
       result[tool.name] = {
         name: tool.name,
@@ -435,10 +433,7 @@ export class ToolRegistry {
         // Step 2: Execute tool handler
         const result = await tool.handler(args);
         
-        // Step 3: Output validation
-        OutputValidator.validateOutput(result, tool.name);
-        
-        // Step 4: Transform to MCP response
+        // Step 3: Transform to MCP response
         const summary = MCPResponseTransformer.generateSummary(result, tool.name);
         
         const mcpResponse = MCPResponseTransformer.transformToMCPResponse(result, summary, {
@@ -595,7 +590,7 @@ export class ToolRegistry {
    * @param toolName - The name of the tool
    * @returns true if the tool is read-only, false otherwise
    */
-  private isReadOnlyTool(toolName: string): boolean {
+  private isReadOnlyTool(_toolName: string): boolean {
     // The consolidated tools are action-based and can perform both reads and writes,
     // so none are universally read-only. readOnlyHint is set per-tool in registration.
     return false;
@@ -646,12 +641,12 @@ export function registerTool(
   category: string,
   params: Record<string, ToolParam>,
   handler: (...args: any[]) => Promise<any>,
-  options: { 
-    dangerous?: boolean;
-    title?: string;
+  options: {
+    dangerous?: boolean | undefined;
+    title?: string | undefined;
     outputSchema?: any;
-    annotations?: { readOnlyHint?: boolean };
-    openaiMetadata?: OpenAIToolMetadata;
+    annotations?: { readOnlyHint?: boolean | undefined } | undefined;
+    openaiMetadata?: OpenAIToolMetadata | undefined;
   } = {}
 ): void {
   toolRegistry.registerTool({

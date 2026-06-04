@@ -5,9 +5,9 @@
 import { YouTrackArticle, YouTrackTag, ArticleCreateInput, ArticleUpdateInput } from "../youtrack/types.js";
 
 export interface ArticleListOptions {
-  projectKey?: string;
-  skip?: number;
-  top?: number;
+  projectKey?: string | undefined;
+  skip?: number | undefined;
+  top?: number | undefined;
 }
 
 export interface IArticleRepository {

@@ -35,8 +35,8 @@ export interface ValidationErrorDetail {
   field: string;
   message: string;
   code: string;
-  suggestions?: string[];
-  details?: Record<string, any>;
+  suggestions?: string[] | undefined;
+  details?: Record<string, any> | undefined;
 }
 
 /**

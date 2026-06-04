@@ -1,10 +1,36 @@
-// Manage projects tool with Agile template support
+/**
+ * manageProjects — consolidated project tool.
+ *
+ * Actions: list · get · create · assessCapabilities · getFieldValues · currentUser
+ *
+ * Each action is implemented as a class in ./actions/. This file owns only
+ * the MCP parameter schema and the single-line dispatch table.
+ */
 
 import { registerTool } from "../registry.js";
-import { getRepositoryContainer } from "../../ports/container.js";
-import { ProjectCreationOptions } from "../../youtrack/projects.js";
 import { VALIDATION } from "../../config/index.js";
 import { MCPError, ErrorType } from "../../error-handling.js";
+import { ListProjectsAction } from "./actions/list-projects-action.js";
+import { GetProjectAction } from "./actions/get-project-action.js";
+import { CreateProjectAction } from "./actions/create-project-action.js";
+import { AssessCapabilitiesAction } from "./actions/assess-capabilities-action.js";
+import { GetFieldValuesAction } from "./actions/get-field-values-action.js";
+import { CurrentUserAction } from "./actions/current-user-action.js";
+
+// ── Dispatch table ─────────────────────────────────────────────────────────
+
+const ACTION_HANDLERS = {
+  list:               new ListProjectsAction(),
+  get:                new GetProjectAction(),
+  create:             new CreateProjectAction(),
+  assessCapabilities: new AssessCapabilitiesAction(),
+  getFieldValues:     new GetFieldValuesAction(),
+  currentUser:        new CurrentUserAction(),
+} as const;
+
+type ProjectAction = keyof typeof ACTION_HANDLERS;
+
+// ── Tool registration ──────────────────────────────────────────────────────
 
 registerTool(
   "manageProjects",
@@ -98,59 +124,19 @@ registerTool(
       required: false
     }
   },
-  async ({ action, projectKey, includeStates, includeMembers, includeVersions, includeStats, includeAgileConfig, name, key, description, template, workflow, visibility, lead, createAgileBoard = true }) => {
-    const projects = getRepositoryContainer().projects;
+  async (rawArgs) => {
+    const args = rawArgs as { action: ProjectAction } & Record<string, unknown>;
+    const handler = ACTION_HANDLERS[args.action];
 
-    switch (action) {
-      case "currentUser": {
-        // TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
-        const { getCurrentUser } = await import("../../youtrack/users.js");
-        return getCurrentUser();
-      }
-
-      case "list": {
-        const projectList = await projects.list();
-        return { projects: projectList, returned: projectList.length };
-      }
-
-      case "get": {
-        if (!projectKey) throw new MCPError("projectKey is required for 'get' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
-
-        const project = await projects.get(projectKey);
-        const result: any = { ...project };
-
-        if (includeStates)      result.states            = await projects.getStates(projectKey);
-        if (includeMembers)     result.members           = await projects.getMembers(projectKey);
-        if (includeVersions)    result.versions          = await projects.getVersions(projectKey);
-        if (includeStats)       result.stats             = await projects.getStats(projectKey);
-        if (includeAgileConfig) result.agileCapabilities = await projects.assessCapabilities(projectKey);
-
-        return result;
-      }
-
-      case "assessCapabilities":
-        if (!projectKey) throw new MCPError("projectKey is required for 'assessCapabilities' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
-        return projects.assessCapabilities(projectKey);
-
-      case "getFieldValues": {
-        if (!projectKey) throw new MCPError("projectKey is required for 'getFieldValues' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
-        const result = await projects.getFieldValues(projectKey);
-        return {
-          ...result,
-          note: "Use these field names and values when constructing searchIssues queries or bulk commands. Multi-word values must be wrapped in {curly braces} in YouTrack Query Language, e.g. state: {In Progress}",
-        };
-      }
-
-      case "create": {
-        if (!name || !key || !lead) throw new MCPError("name, key, and lead are required for 'create' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
-
-        const createOptions: ProjectCreationOptions = { name, key, description, template, workflow, visibility, lead, createAgileBoard };
-        return projects.create(createOptions);
-      }
-
-      default:
-        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["list", "get", "create", "assessCapabilities", "getFieldValues", "currentUser"] } });
+    if (!handler) {
+      const validActions = Object.keys(ACTION_HANDLERS);
+      throw new MCPError(`Invalid action: ${args.action}. Must be one of: ${validActions.join(", ")}`, ErrorType.PARAMETER_ERROR, {
+        code: "INVALID_ACTION",
+        details: { validActions },
+      });
     }
+
+    return handler.execute(args as any);
   },
   {
     title: "Manage YouTrack Projects with Agile Support",

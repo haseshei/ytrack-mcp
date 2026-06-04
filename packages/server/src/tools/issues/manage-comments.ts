@@ -1,9 +1,32 @@
-// Manage issue comments tool
+/**
+ * manageComments — consolidated comments tool.
+ *
+ * Actions: get · add · update · delete
+ *
+ * Each action is implemented as a class in ./comment-actions/. This file owns
+ * only the MCP parameter schema and the single-line dispatch table.
+ */
 
 import { registerTool } from "../registry.js";
-// TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
 import { VALIDATION } from "../../config/index.js";
 import { MCPError, ErrorType } from "../../error-handling.js";
+import { GetCommentsAction } from "./comment-actions/get-comments-action.js";
+import { AddCommentAction } from "./comment-actions/add-comment-action.js";
+import { UpdateCommentAction } from "./comment-actions/update-comment-action.js";
+import { DeleteCommentAction } from "./comment-actions/delete-comment-action.js";
+
+// ── Dispatch table ─────────────────────────────────────────────────────────
+
+const ACTION_HANDLERS = {
+  get:    new GetCommentsAction(),
+  add:    new AddCommentAction(),
+  update: new UpdateCommentAction(),
+  delete: new DeleteCommentAction(),
+} as const;
+
+type CommentAction = keyof typeof ACTION_HANDLERS;
+
+// ── Tool registration ──────────────────────────────────────────────────────
 
 registerTool(
   "manageComments",
@@ -34,37 +57,19 @@ registerTool(
       required: false
     }
   },
-  async ({ action, issueId, commentId, text }) => {
-    switch (action) {
-      case "get": {
-        const { getIssueComments } = await import("../../youtrack/comments.js");
-        const comments = await getIssueComments(issueId);
-        return { comments, returned: comments.length };
-      }
+  async (rawArgs) => {
+    const args = rawArgs as { action: CommentAction } & Record<string, unknown>;
+    const handler = ACTION_HANDLERS[args.action];
 
-      case "add": {
-        if (!text) throw new MCPError("text is required for 'add' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_TEXT" });
-        const { addComment } = await import("../../youtrack/comments.js");
-        return addComment(issueId, text);
-      }
-
-      case "update": {
-        if (!commentId) throw new MCPError("commentId is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_COMMENT_ID" });
-        if (!text) throw new MCPError("text is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_TEXT" });
-        const { updateComment } = await import("../../youtrack/comments.js");
-        return updateComment(issueId, commentId, text);
-      }
-
-      case "delete": {
-        if (!commentId) throw new MCPError("commentId is required for 'delete' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_COMMENT_ID" });
-        const { deleteComment } = await import("../../youtrack/comments.js");
-        await deleteComment(issueId, commentId);
-        return { success: true, message: `Comment ${commentId} deleted successfully` };
-      }
-
-      default:
-        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["get", "add", "update", "delete"] } });
+    if (!handler) {
+      const validActions = Object.keys(ACTION_HANDLERS);
+      throw new MCPError(`Invalid action: ${args.action}. Must be one of: ${validActions.join(", ")}`, ErrorType.PARAMETER_ERROR, {
+        code: "INVALID_ACTION",
+        details: { validActions },
+      });
     }
+
+    return handler.execute(args as any);
   },
   {
     title: "Manage Issue Comments",

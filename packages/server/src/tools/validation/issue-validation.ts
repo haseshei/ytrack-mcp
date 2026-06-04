@@ -5,8 +5,6 @@
 import {
   ValidationError,
   validateRequired,
-  validateStringLength,
-  validatePattern,
 } from "./common-validation.js";
 import { VALIDATION } from "../../config/index.js";
 
@@ -16,12 +14,12 @@ import { VALIDATION } from "../../config/index.js";
 export interface CreateIssueParams {
   project: string;
   summary: string;
-  description?: string;
-  type?: string;
-  priority?: string;
-  assignee?: string;
-  state?: string;
-  tags?: string[];
+  description?: string | undefined;
+  type?: string | undefined;
+  priority?: string | undefined;
+  assignee?: string | undefined;
+  state?: string | undefined;
+  tags?: string[] | undefined;
 }
 
 /**

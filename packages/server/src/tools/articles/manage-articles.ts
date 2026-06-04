@@ -1,9 +1,46 @@
-// Manage articles tool with action-based interface
+/**
+ * manageArticles — consolidated knowledge-base article tool.
+ *
+ * Actions: listTags · list · get · create · update · appendContent ·
+ *          prependContent · replaceInContent · getChildren · getParent ·
+ *          delete · setParent · removeParent
+ *
+ * Each action is implemented as a class in ./actions/. This file owns only
+ * the MCP parameter schema and the single-line dispatch table.
+ */
 
 import { registerTool } from "../registry.js";
-import { getRepositoryContainer } from "../../ports/container.js";
 import { LIMITS, VALIDATION } from "../../config/index.js";
 import { MCPError, ErrorType } from "../../error-handling.js";
+import { ListTagsAction } from "./actions/list-tags-action.js";
+import { ListArticlesAction } from "./actions/list-articles-action.js";
+import { GetArticleAction } from "./actions/get-article-action.js";
+import { CreateArticleAction } from "./actions/create-article-action.js";
+import { UpdateArticleAction } from "./actions/update-article-action.js";
+import { AppendContentAction, PrependContentAction, ReplaceInContentAction } from "./actions/content-actions.js";
+import { GetChildrenAction, GetParentAction, DeleteArticleAction, SetParentAction, RemoveParentAction } from "./actions/hierarchy-actions.js";
+
+// ── Dispatch table ─────────────────────────────────────────────────────────
+
+const ACTION_HANDLERS = {
+  listTags:         new ListTagsAction(),
+  list:             new ListArticlesAction(),
+  get:              new GetArticleAction(),
+  create:           new CreateArticleAction(),
+  update:           new UpdateArticleAction(),
+  appendContent:    new AppendContentAction(),
+  prependContent:   new PrependContentAction(),
+  replaceInContent: new ReplaceInContentAction(),
+  getChildren:      new GetChildrenAction(),
+  getParent:        new GetParentAction(),
+  delete:           new DeleteArticleAction(),
+  setParent:        new SetParentAction(),
+  removeParent:     new RemoveParentAction(),
+} as const;
+
+type ArticleAction = keyof typeof ACTION_HANDLERS;
+
+// ── Tool registration ──────────────────────────────────────────────────────
 
 registerTool(
   "manageArticles",
@@ -120,174 +157,19 @@ registerTool(
       required: false
     }
   },
-  async ({ action, skip, top, articleId, contentStart, contentLength, projectKey, summary, content, tags, searchText, replaceWith, parentArticleId, childArticleId, addWhitespace }) => {
-    const articles = getRepositoryContainer().articles;
+  async (rawArgs) => {
+    const args = rawArgs as { action: ArticleAction } & Record<string, unknown>;
+    const handler = ACTION_HANDLERS[args.action];
 
-    switch (action) {
-      case "listTags":
-        if (!projectKey) throw new MCPError("projectKey is required for 'listTags' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });
-        return articles.listProjectTags(projectKey);
-
-      case "list": {
-        const requestedTop = top ?? LIMITS.DEFAULT_ARTICLE_LIMIT;
-        const articleList = await articles.list({ skip, top: requestedTop + 1 });
-        const hasMore = articleList.length > requestedTop;
-        const page = hasMore ? articleList.slice(0, requestedTop) : articleList;
-        return {
-          articles: page,
-          returned: page.length,
-          hasMore,
-          pagination: { skip: skip ?? 0, top: requestedTop, returned: page.length, nextSkip: (skip ?? 0) + page.length },
-          note: "Article content is excluded from list results for performance. Use 'get' action with articleId to retrieve full article content.",
-        };
-      }
-
-      case "get": {
-        if (!articleId) throw new MCPError("articleId is required for 'get' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-
-        const article = await articles.get(articleId);
-
-        // Apply content pagination client-side (network payload is the same regardless)
-        if (contentStart !== undefined || contentLength !== undefined) {
-          const start = contentStart || 0;
-          const fullContent = article.content || '';
-          const length = contentLength || fullContent.length;
-          return {
-            ...article,
-            content: fullContent.substring(start, start + length),
-            contentPagination: {
-              totalLength: fullContent.length,
-              start,
-              end: Math.min(start + length, fullContent.length),
-              hasMore: (start + length) < fullContent.length
-            }
-          };
-        }
-
-        return article;
-      }
-
-      case "create": {
-        if (!projectKey || !summary) throw new MCPError("projectKey and summary are required for 'create' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
-        const createdArticle = await articles.create({ projectKey, summary, content, tags, parentArticleId });
-        return {
-          article: createdArticle,
-          success: true,
-          message: `Article created successfully: ${createdArticle.idReadable}`,
-          metadata: { hasContent: createdArticle.hasContent, contentLength: createdArticle.contentLength },
-          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
-        };
-      }
-
-      case "update": {
-        if (!articleId) throw new MCPError("articleId is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-        const updates: any = {};
-        if (summary !== undefined) updates.summary = summary;
-        if (content !== undefined) updates.content = content;
-        if (tags !== undefined) updates.tags = tags;
-        if (parentArticleId !== undefined) updates.parentArticleId = parentArticleId;
-        if (Object.keys(updates).length === 0) throw new MCPError("At least one field (summary, content, tags, or parentArticleId) must be provided for 'update' action", ErrorType.PARAMETER_ERROR, { code: "NO_FIELDS_TO_UPDATE" });
-        const updatedArticle = await articles.update(articleId, updates);
-        return {
-          article: updatedArticle,
-          success: true,
-          message: `Article updated successfully: ${updatedArticle.idReadable}`,
-          metadata: { hasContent: updatedArticle.hasContent, contentLength: updatedArticle.contentLength },
-          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
-        };
-      }
-
-      case "appendContent": {
-        if (!articleId) throw new MCPError("articleId is required for 'appendContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-        if (!content) throw new MCPError("content is required for 'appendContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CONTENT" });
-        const appendedArticle = await articles.appendContent(articleId, content, addWhitespace ?? true);
-        return {
-          article: appendedArticle,
-          success: true,
-          message: `Content appended successfully to article: ${appendedArticle.idReadable}`,
-          metadata: { hasContent: appendedArticle.hasContent, contentLength: appendedArticle.contentLength },
-          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
-        };
-      }
-
-      case "prependContent": {
-        if (!articleId) throw new MCPError("articleId is required for 'prependContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-        if (!content) throw new MCPError("content is required for 'prependContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CONTENT" });
-        const prependedArticle = await articles.prependContent(articleId, content, addWhitespace ?? true);
-        return {
-          article: prependedArticle,
-          success: true,
-          message: `Content prepended successfully to article: ${prependedArticle.idReadable}`,
-          metadata: { hasContent: prependedArticle.hasContent, contentLength: prependedArticle.contentLength },
-          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
-        };
-      }
-
-      case "replaceInContent": {
-        if (!articleId) throw new MCPError("articleId is required for 'replaceInContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-        if (!searchText || !replaceWith) throw new MCPError("searchText and replaceWith are required for 'replaceInContent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
-        const replacedArticle = await articles.replaceInContent(articleId, searchText, replaceWith);
-        return {
-          article: replacedArticle,
-          success: true,
-          message: `Content replaced successfully in article: ${replacedArticle.idReadable}`,
-          metadata: { hasContent: replacedArticle.hasContent, contentLength: replacedArticle.contentLength },
-          note: "Article content is excluded from response to reduce payload size. Use 'get' action with articleId to retrieve full content if needed."
-        };
-      }
-
-      case "getChildren":
-        if (!articleId) throw new MCPError("articleId is required for 'getChildren' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-        return articles.getChildren(articleId);
-
-      case "getParent":
-        if (!articleId) throw new MCPError("articleId is required for 'getParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-        return articles.getParent(articleId);
-
-      case "delete":
-        if (!articleId) throw new MCPError("articleId is required for 'delete' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ARTICLE_ID" });
-        await articles.delete(articleId);
-        return { success: true, message: `Article ${articleId} deleted successfully. This operation cannot be undone.` };
-
-      case "setParent": {
-        if (!childArticleId) throw new MCPError("childArticleId is required for 'setParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CHILD_ID", suggestions: ["Provide childArticleId parameter to specify which article should be the child"] });
-        if (!parentArticleId) throw new MCPError("parentArticleId is required for 'setParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PARENT_ID", suggestions: ["Provide parentArticleId parameter to specify which article should be the parent", "Use 'removeParent' action if you want to unlink the article instead"] });
-
-        if (childArticleId === parentArticleId) {
-          throw new MCPError("Cannot link article to itself as parent", ErrorType.PARAMETER_ERROR, {
-            code: "SELF_REFERENCE",
-            details: { childArticleId, parentArticleId },
-            suggestions: ["Choose a different parent article", "An article cannot be its own parent"]
-          });
-        }
-
-        try {
-          const updatedArticle = await articles.setParent(childArticleId, parentArticleId);
-          return { success: true, message: `Article ${childArticleId} is now a child of ${parentArticleId}`, article: updatedArticle };
-        } catch (error) {
-          if (error instanceof MCPError) {
-            if (error.details?.code === "CIRCULAR_REFERENCE") {
-              throw new MCPError(
-                `Cannot link ${childArticleId} under ${parentArticleId}: would create circular reference in article hierarchy`,
-                ErrorType.PARAMETER_ERROR,
-                { code: "CIRCULAR_REFERENCE", details: { childArticleId, parentArticleId }, suggestions: ["Choose a different parent article that is not a descendant of the child", "Remove the existing parent-child relationship first using 'removeParent'"] }
-              );
-            }
-            throw error;
-          }
-          throw error;
-        }
-      }
-
-      case "removeParent": {
-        if (!childArticleId) throw new MCPError("childArticleId is required for 'removeParent' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_CHILD_ID", suggestions: ["Provide childArticleId parameter to specify which article should be made top-level"] });
-        const updatedArticle = await articles.removeParent(childArticleId);
-        return { success: true, message: `Article ${childArticleId} is now a top-level article (parent removed)`, article: updatedArticle };
-      }
-
-      default:
-        throw new MCPError(`Invalid action: ${action}. Must be one of: listTags, list, get, create, update, appendContent, prependContent, replaceInContent, getChildren, getParent, delete, setParent, removeParent`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION" });
+    if (!handler) {
+      const validActions = Object.keys(ACTION_HANDLERS);
+      throw new MCPError(`Invalid action: ${args.action}. Must be one of: ${validActions.join(", ")}`, ErrorType.PARAMETER_ERROR, {
+        code: "INVALID_ACTION",
+        details: { validActions },
+      });
     }
+
+    return handler.execute(args as any);
   },
   {
     title: "Manage YouTrack Articles",

@@ -258,10 +258,12 @@ export function isRetryableError(error: any): boolean {
   if (message.includes('ECONNREFUSED') ||
       message.includes('ENOTFOUND') ||
       message.includes('ETIMEDOUT') ||
+      message.includes('ESOCKETTIMEDOUT') ||
       message.includes('ECONNRESET') ||
       message.includes('EHOSTUNREACH') ||
       message.includes('ENETUNREACH') ||
-      message.includes('EAI_AGAIN')) {
+      message.includes('EAI_AGAIN') ||
+      message.includes('ERR_HTTP2_STREAM_CANCEL')) {
     return true;
   }
 

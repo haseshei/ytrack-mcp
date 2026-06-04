@@ -350,29 +350,44 @@ registerTool(
       // ── search ──────────────────────────────────────────────────────────
       case "search": {
         const issueRepo = getRepositoryContainer().issues;
+        const requestedLimit = limit ?? LIMITS.DEFAULT_ISSUE_LIMIT;
+        const fetchLimit = requestedLimit + 1; // +1 detects whether more results exist
+
+        let searchQuery: string;
+        let searchTop: number;
 
         if (query) {
-          return issueRepo.search(query);
-        }
-
-        const builder = new YouTrackQueryBuilder();
-        if (project)    builder.inProject(project);
-        if (assignee) {
-          if (assignee === "me") {
-            builder.assignedToMe();
-          } else {
-            builder.assignedTo(assignee);
+          searchQuery = query;
+          searchTop = fetchLimit;
+        } else {
+          const builder = new YouTrackQueryBuilder();
+          if (project)    builder.inProject(project);
+          if (assignee) {
+            if (assignee === "me") builder.assignedToMe();
+            else                   builder.assignedTo(assignee);
           }
+          if (state)      builder.withState(state);
+          if (recent)     builder.updatedWithin(recent, "days");
+          if (unresolved) builder.unresolved();
+          if (overdue)    builder.overdue();
+          builder.limit(fetchLimit).orderBy("updated");
+          const built = builder.build();
+          searchQuery = built.query;
+          searchTop = built.top ?? fetchLimit;
         }
-        if (state)      builder.withState(state);
-        if (recent)     builder.updatedWithin(recent, "days");
-        if (unresolved) builder.unresolved();
-        if (overdue)    builder.overdue();
 
-        builder.limit(limit).orderBy("updated");
+        const raw = await issueRepo.search(searchQuery, searchTop);
+        const hasMore = raw.length > requestedLimit;
+        const issues = hasMore ? raw.slice(0, requestedLimit) : raw;
 
-        const { query: builtQuery, top } = builder.build();
-        return issueRepo.search(builtQuery, top);
+        return {
+          issues,
+          returned: issues.length,
+          hasMore,
+          ...(hasMore && {
+            note: `More results exist. Narrow your query or increase 'limit' (max ${LIMITS.MAX_ISSUE_LIMIT}) to retrieve them.`,
+          }),
+        };
       }
 
       // ── link ────────────────────────────────────────────────────────────

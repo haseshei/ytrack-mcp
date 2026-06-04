@@ -108,8 +108,10 @@ registerTool(
         return getCurrentUser();
       }
 
-      case "list":
-        return projects.list();
+      case "list": {
+        const projectList = await projects.list();
+        return { projects: projectList, returned: projectList.length };
+      }
 
       case "get": {
         if (!projectKey) throw new MCPError("projectKey is required for 'get' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT_KEY" });

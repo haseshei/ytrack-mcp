@@ -346,6 +346,13 @@ export class MCPResponseTransformer {
   static generateSummary(data: any, operation: string): string {
     if (!data) return `${operation} completed with no data`;
 
+    // Handle paginated envelopes — unwrap to the items array and recurse
+    if (data.issues && Array.isArray(data.issues)) return MCPResponseTransformer.generateSummary(data.issues, operation);
+    if (data.projects && Array.isArray(data.projects)) return MCPResponseTransformer.generateSummary(data.projects, operation);
+    if (data.comments && Array.isArray(data.comments)) return MCPResponseTransformer.generateSummary(data.comments, operation);
+    if (data.workItems && Array.isArray(data.workItems)) return MCPResponseTransformer.generateSummary(data.workItems, operation);
+    if (data.articles && Array.isArray(data.articles)) return MCPResponseTransformer.generateSummary(data.articles, operation);
+
     // Handle arrays (search results, lists)
     if (Array.isArray(data)) {
       if (data.length === 0) return `${operation} returned no results`;

@@ -63,8 +63,10 @@ registerTool(
         if (!minutes) throw new MCPError("minutes is required for 'add' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_MINUTES" });
         return workItems.add(issueId, minutes, description, date, workType);
 
-      case "get":
-        return workItems.list(issueId);
+      case "get": {
+        const items = await workItems.list(issueId);
+        return { workItems: items, returned: items.length };
+      }
 
       case "update":
         if (!workItemId) throw new MCPError("workItemId is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_WORK_ITEM_ID" });

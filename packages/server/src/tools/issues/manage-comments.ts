@@ -38,7 +38,8 @@ registerTool(
     switch (action) {
       case "get": {
         const { getIssueComments } = await import("../../youtrack/comments.js");
-        return getIssueComments(issueId);
+        const comments = await getIssueComments(issueId);
+        return { comments, returned: comments.length };
       }
 
       case "add": {

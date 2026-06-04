@@ -129,12 +129,16 @@ registerTool(
         return articles.listProjectTags(projectKey);
 
       case "list": {
-        const articleList = await articles.list({ skip, top });
+        const requestedTop = top ?? LIMITS.DEFAULT_ARTICLE_LIMIT;
+        const articleList = await articles.list({ skip, top: requestedTop + 1 });
+        const hasMore = articleList.length > requestedTop;
+        const page = hasMore ? articleList.slice(0, requestedTop) : articleList;
         return {
-          articles: articleList,
-          count: articleList.length,
+          articles: page,
+          returned: page.length,
+          hasMore,
+          pagination: { skip: skip ?? 0, top: requestedTop, returned: page.length, nextSkip: (skip ?? 0) + page.length },
           note: "Article content is excluded from list results for performance. Use 'get' action with articleId to retrieve full article content.",
-          pagination: { skip, top, returned: articleList.length }
         };
       }
 

@@ -68,6 +68,16 @@ YT_BASE=https://your-youtrack-instance.youtrack.cloud
 YT_TOKEN=perm:your-permanent-token
 ```
 
+`YT_BASE` must be the full context root of your YouTrack instance — no trailing slash:
+
+| Deployment | Example `YT_BASE` |
+|---|---|
+| YouTrack Cloud (youtrack.cloud) | `https://example.youtrack.cloud` |
+| YouTrack Cloud (myjetbrains.com) | `https://example.myjetbrains.com/youtrack` |
+| YouTrack Server | `https://youtrack.example.com` or `https://example.com/youtrack` |
+
+> **YouTrack 2026.1+**: The Hub REST API (`/hub/api/rest/...`) was deprecated for YouTrack-managed data. This server uses only the YouTrack REST API (`/api/...`) and is unaffected by that change.
+
 ### Optional
 
 ```bash

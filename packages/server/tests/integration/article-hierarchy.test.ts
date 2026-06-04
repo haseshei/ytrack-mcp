@@ -636,9 +636,9 @@ describe('Article Hierarchy Integration Tests', () => {
       expect(response.result).toBeDefined();
       expect(response.result.isError).toBe(false);
       
-      const textContent = response.result.content.find((c: any) => c.type === 'text')?.text || '';
-      expect(textContent).toContain('TEST-A-2');
-      expect(textContent).toContain('TEST-A-3');
+      const items = response.result.structuredContent?.items ?? [];
+      expect(items.some((a: any) => a.idReadable === 'TEST-A-2')).toBe(true);
+      expect(items.some((a: any) => a.idReadable === 'TEST-A-3')).toBe(true);
     });
 
     it('should return empty array for article with no children', async () => {
@@ -706,9 +706,9 @@ describe('Article Hierarchy Integration Tests', () => {
       expect(response.result).toBeDefined();
       expect(response.result.isError).toBe(false);
       
-      const textContent = response.result.content.find((c: any) => c.type === 'text')?.text || '';
-      // Child articles are returned
-      expect(textContent).toContain('TEST-A');
+      const items = response.result.structuredContent?.items ?? [];
+      // Child articles are returned with article IDs
+      expect(items.some((a: any) => a.idReadable?.startsWith('TEST-A'))).toBe(true);
     });
   });
 

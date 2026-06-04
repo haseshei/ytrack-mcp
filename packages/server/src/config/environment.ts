@@ -22,7 +22,7 @@ export interface TransportConfig {
     enabled: boolean;
     port: number;
     host: string;
-    corsOrigin?: string;
+    corsOrigin?: string | undefined;
   };
 }
 

@@ -163,11 +163,11 @@ describe('Article Management Fixes - Integration Tests', () => {
       expect(response.result.isError).toBe(false);
       expect(response.result.content).toBeInstanceOf(Array);
       
-      // Parse the response to check tags
-      const textContent = response.result.content.find((c: any) => c.type === 'text')?.text || '';
-      expect(textContent).toContain('documentation');
-      expect(textContent).toContain('api');
-      expect(textContent).toContain('tutorial');
+      // Check tags in structuredContent (textContent is a short summary, not data)
+      const items = response.result.structuredContent?.items ?? [];
+      expect(items.some((t: any) => t.name === 'documentation')).toBe(true);
+      expect(items.some((t: any) => t.name === 'api')).toBe(true);
+      expect(items.some((t: any) => t.name === 'tutorial')).toBe(true);
     });
 
     it('should return empty array for project with no tags', async () => {

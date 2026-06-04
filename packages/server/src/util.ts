@@ -7,7 +7,7 @@ export function assertEnv(name: string): string {
 }
 
 export function safeJSON<T>(fn: () => Promise<T>) {
-  return async (req: any, res: any) => {
+  return async (_req: any, res: any) => {
     try {
       const data = await fn();
       res.json({ ok: true, data });

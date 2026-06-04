@@ -1,7 +1,6 @@
-// Enhanced error handling system for MCP compliance and ChatGPT optimization
+// Enhanced error handling system for MCP compliance
 
 import { MCPToolResponse } from "./mcp-response.js";
-import { OUTPUT_SCHEMAS } from "./mcp-response.js";
 import { HTTP_STATUS, JSONRPC_ERRORS } from "./config/index.js";
 
 // Error types for different categories of failures
@@ -25,21 +24,21 @@ export type JSONRPCErrorCode = typeof JSONRPC_ERRORS[keyof typeof JSONRPC_ERRORS
 // Enhanced error class with structured information
 export class MCPError extends Error {
   public readonly type: ErrorType;
-  public readonly code?: string;
-  public readonly details?: Record<string, any>;
-  public readonly suggestions?: string[];
-  public readonly toolName?: string;
+  public readonly code?: string | undefined;
+  public readonly details?: Record<string, any> | undefined;
+  public readonly suggestions?: string[] | undefined;
+  public readonly toolName?: string | undefined;
   public readonly timestamp: string;
 
   constructor(
     message: string,
     type: ErrorType,
     options: {
-      code?: string;
-      details?: Record<string, any>;
-      suggestions?: string[];
-      toolName?: string;
-      cause?: Error;
+      code?: string | undefined;
+      details?: Record<string, any> | undefined;
+      suggestions?: string[] | undefined;
+      toolName?: string | undefined;
+      cause?: Error | undefined;
     } = {}
   ) {
     super(message);
@@ -331,158 +330,6 @@ export class ParameterValidator {
         );
       }
     }
-  }
-}
-
-// Output schema validation
-export class OutputValidator {
-  
-  // Validate tool response against expected schema
-  static validateOutput(data: any, toolName: string): void {
-    const schema = OUTPUT_SCHEMAS[toolName as keyof typeof OUTPUT_SCHEMAS];
-    if (!schema) return; // No schema defined, skip validation
-    
-    try {
-      this.validateAgainstSchema(data, schema, toolName);
-    } catch (error) {
-      throw new MCPError(
-        `Output validation failed for ${toolName}: ${error instanceof Error ? error.message : String(error)}`,
-        ErrorType.SCHEMA_VALIDATION_ERROR,
-        {
-          code: "OUTPUT_SCHEMA_MISMATCH",
-          details: { 
-            toolName, 
-            expectedSchema: schema,
-            actualData: this.sanitizeForLogging(data)
-          },
-          suggestions: [
-            "Check the tool implementation returns data in the expected format",
-            "Verify the output schema definition is correct"
-          ],
-          toolName
-        }
-      );
-    }
-  }
-
-  // Basic schema validation (simplified JSON Schema validation)
-  private static validateAgainstSchema(data: any, schema: any, path: string = ""): void {
-    if (schema.type === "object" && schema.properties) {
-      if (typeof data !== "object" || data === null) {
-        throw new Error(`Expected object at ${path}, got ${typeof data}`);
-      }
-      
-      // Check required properties
-      if (schema.required) {
-        for (const required of schema.required) {
-          if (!(required in data)) {
-            throw new Error(`Missing required property '${required}' at ${path}`);
-          }
-        }
-      }
-      
-      // Validate properties
-      for (const [prop, propSchema] of Object.entries(schema.properties)) {
-        if (prop in data) {
-          this.validateAgainstSchema(data[prop], propSchema, `${path}.${prop}`);
-        } else {
-          // Check if missing property is required or allows null/undefined
-          const propSchemaTyped = propSchema as any;
-          const isRequired = schema.required && schema.required.includes(prop);
-          const allowsNull = Array.isArray(propSchemaTyped.type) && propSchemaTyped.type.includes("null");
-          
-          if (isRequired && !allowsNull) {
-            throw new Error(`Missing required property '${prop}' at ${path}`);
-          }
-          // If property is optional or allows null, it's OK to be missing
-        }
-      }
-    } else if (schema.type === "array") {
-      if (!Array.isArray(data)) {
-        throw new Error(`Expected array at ${path}, got ${typeof data}`);
-      }
-      
-      if (schema.items) {
-        for (let i = 0; i < data.length; i++) {
-          this.validateAgainstSchema(data[i], schema.items, `${path}[${i}]`);
-        }
-      }
-    } else if (schema.oneOf) {
-      // Handle oneOf schemas (used in manageWorkItems)
-      const errors: string[] = [];
-      let matched = false;
-      
-      for (const subSchema of schema.oneOf) {
-        try {
-          this.validateAgainstSchema(data, subSchema, path);
-          matched = true;
-          break;
-        } catch (error) {
-          errors.push(error instanceof Error ? error.message : String(error));
-        }
-      }
-      
-      if (!matched) {
-        throw new Error(`Data at ${path} doesn't match any of the expected schemas: ${errors.join('; ')}`);
-      }
-    } else if (schema.type) {
-      // Basic type validation
-      const actualType = Array.isArray(data) ? "array" : typeof data;
-      
-      // Handle union types like ["string", "null"]
-      if (Array.isArray(schema.type)) {
-        const allowedTypes = schema.type;
-        let isValid = false;
-        
-        for (const allowedType of allowedTypes) {
-          if (allowedType === "null" && data === null) {
-            isValid = true;
-            break;
-          } else if (allowedType === "integer" && typeof data === "number" && Number.isInteger(data)) {
-            isValid = true;
-            break;
-          } else if (allowedType !== "integer" && actualType === allowedType) {
-            isValid = true;
-            break;
-          }
-        }
-        
-        if (!isValid) {
-          throw new Error(`Expected ${allowedTypes.join(' or ')} at ${path}, got ${actualType}`);
-        }
-      } else {
-        // Handle single type
-        const expectedType = schema.type;
-        
-        if (expectedType === "integer" && (typeof data !== "number" || !Number.isInteger(data))) {
-          throw new Error(`Expected integer at ${path}, got ${actualType}`);
-        } else if (expectedType !== "integer" && actualType !== expectedType) {
-          throw new Error(`Expected ${expectedType} at ${path}, got ${actualType}`);
-        }
-      }
-    }
-  }
-
-  // Sanitize data for logging (remove sensitive information)
-  private static sanitizeForLogging(data: any): any {
-    if (typeof data !== "object" || data === null) return data;
-    
-    const sanitized = Array.isArray(data) ? [] : {};
-    
-    for (const [key, value] of Object.entries(data)) {
-      // Skip sensitive fields
-      if (key.toLowerCase().includes('token') || 
-          key.toLowerCase().includes('password') || 
-          key.toLowerCase().includes('secret')) {
-        (sanitized as any)[key] = "[REDACTED]";
-      } else if (typeof value === "object" && value !== null) {
-        (sanitized as any)[key] = this.sanitizeForLogging(value);
-      } else {
-        (sanitized as any)[key] = value;
-      }
-    }
-    
-    return sanitized;
   }
 }
 

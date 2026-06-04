@@ -49,7 +49,7 @@ export class FixedBatchStrategy implements IBatchStrategy {
     private readonly delayMs: number
   ) {}
 
-  calculateBatchSize(totalItems: number): number {
+  calculateBatchSize(_totalItems: number): number {
     return this.batchSize;
   }
 
@@ -135,7 +135,7 @@ export class BatchProcessor implements IBatchProcessor {
     const startTime = Date.now();
 
     for (let i = 0; i < batches.length; i++) {
-      const batch = batches[i];
+      const batch = batches[i]!;
       const batchStartTime = Date.now();
 
       try {
@@ -177,7 +177,7 @@ export class BatchProcessor implements IBatchProcessor {
         });
         
         // Add error results for all items in the failed batch
-        const errorResults = batch.map(item => ({
+        const errorResults = batch.map(_item => ({
           // We need a way to identify the item - this is a limitation
           // The processFn should handle individual item errors
           error: `Batch processing failed: ${error instanceof Error ? error.message : String(error)}`,

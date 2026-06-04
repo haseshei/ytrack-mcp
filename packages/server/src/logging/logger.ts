@@ -21,15 +21,10 @@ export enum LogLevel {
  * Provides structured metadata for better log analysis and debugging.
  */
 export interface LogContext {
-  /** Component or module name generating the log */
-  component?: string;
-  /** Transport type (stdio, http) if applicable */
-  transport?: string;
-  /** Connection or session identifier */
-  connectionId?: string;
-  /** Tool name if the log is related to a specific tool */
-  toolName?: string;
-  /** Additional context fields */
+  component?: string | undefined;
+  transport?: string | undefined;
+  connectionId?: string | undefined;
+  toolName?: string | undefined;
   [key: string]: any;
 }
 

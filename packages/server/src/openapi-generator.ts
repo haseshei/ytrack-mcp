@@ -2,36 +2,6 @@
 
 import { getMcpSchemas } from "./tools/index.js";
 
-// Convert MCP schema types to OpenAPI types
-function convertMcpTypeToOpenApi(mcpProperty: any): any {
-  const openApiProperty: any = {
-    type: mcpProperty.type,
-    description: mcpProperty.description
-  };
-
-  if (mcpProperty.minimum !== undefined) {
-    openApiProperty.minimum = mcpProperty.minimum;
-  }
-  
-  if (mcpProperty.maximum !== undefined) {
-    openApiProperty.maximum = mcpProperty.maximum;
-  }
-  
-  if (mcpProperty.default !== undefined) {
-    openApiProperty.default = mcpProperty.default;
-  }
-
-  if (mcpProperty.format !== undefined) {
-    openApiProperty.format = mcpProperty.format;
-  }
-
-  if (mcpProperty.items) {
-    openApiProperty.items = convertMcpTypeToOpenApi(mcpProperty.items);
-  }
-
-  return openApiProperty;
-}
-
 // Convert MCP input schema to OpenAPI request body or parameters
 function convertMcpSchemaToOpenApi(mcpSchema: any, toolName: string) {
   const { properties, required } = mcpSchema;

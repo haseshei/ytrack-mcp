@@ -3,7 +3,7 @@
 import { request } from "undici";
 import { YouTrackConfig, YouTrackIssue, YouTrackArticle, CustomField, IssueFieldsInput, PeriodFieldInput } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
-import { HTTP_STATUS, TIMEOUTS, NETWORK } from "../config/index.js";
+import { HTTP_STATUS, TIMEOUTS, NETWORK, RETRY } from "../config/index.js";
 import { Logger, createLogger, LogLevel } from "../logging/logger.js";
 import { withRetry } from "./retry.js";
 import { IConnectionPool, PooledConnection } from "./connection-pool.js";
@@ -62,20 +62,69 @@ export class YouTrackClient {
       );
     }
 
-    await this.semaphore.acquire();
-    try {
-      const result = await this.makeRequestInner<T>(path, options);
-      this.circuit.recordSuccess();
-      return result;
-    } catch (error) {
-      // Only count server / network faults against the circuit, not client errors.
-      if (error instanceof MCPError && error.type !== ErrorType.NETWORK_ERROR && error.type !== ErrorType.YOUTRACK_API_ERROR) {
+    // 429-specific retry: up to 3 attempts regardless of HTTP method.
+    // A rate-limit response is not a server fault, so we do NOT record circuit-breaker
+    // failures and we do NOT use the generic withRetry path (which skips mutations).
+    const MAX_429_RETRIES = 3;
+    let attempt429 = 0;
+
+    while (true) {
+      await this.semaphore.acquire();
+      try {
+        const result = await this.makeRequestInner<T>(path, options);
+        this.circuit.recordSuccess();
+        return result;
+      } catch (error) {
+        const is429 =
+          error instanceof MCPError &&
+          (error.details as any)?.statusCode === HTTP_STATUS.TOO_MANY_REQUESTS;
+
+        if (is429 && attempt429 < MAX_429_RETRIES) {
+          // Do NOT record a circuit-breaker failure — rate limiting is not a server fault.
+          attempt429++;
+
+          // Honour Retry-After if the server provided one; otherwise use exponential
+          // backoff with jitter (matching the pattern in retry.ts).
+          const retryAfterSeconds: number | undefined = (error as MCPError).details
+            ? ((error as MCPError).details as any)?.retryAfter
+            : undefined;
+
+          let delayMs: number;
+          if (retryAfterSeconds !== undefined && retryAfterSeconds > 0) {
+            delayMs = retryAfterSeconds * 1000;
+          } else {
+            // Exponential backoff: 1 s, 2 s, 4 s … capped at RETRY.MAX_DELAY
+            const base = Math.min(
+              RETRY.INITIAL_DELAY * Math.pow(RETRY.BACKOFF_MULTIPLIER, attempt429 - 1),
+              RETRY.MAX_DELAY
+            );
+            // ±JITTER_FACTOR jitter
+            const jitter = base * RETRY.JITTER_FACTOR * (Math.random() * 2 - 1);
+            delayMs = Math.max(0, base + jitter);
+          }
+
+          this.logger.warn(
+            `YouTrack rate-limited (429), retrying (attempt ${attempt429}/${MAX_429_RETRIES})`,
+            { path, method: options.method || 'GET', delayMs }
+          );
+
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+          // Continue the while loop — semaphore will be re-acquired at top
+          continue;
+        }
+
+        // For all other errors: only count server / network faults against the circuit,
+        // not client errors (4xx other than 429).
+        if (!is429) {
+          if (error instanceof MCPError && error.type !== ErrorType.NETWORK_ERROR && error.type !== ErrorType.YOUTRACK_API_ERROR) {
+            throw error;
+          }
+          this.circuit.recordFailure();
+        }
         throw error;
+      } finally {
+        this.semaphore.release();
       }
-      this.circuit.recordFailure();
-      throw error;
-    } finally {
-      this.semaphore.release();
     }
   }
 
@@ -122,6 +171,13 @@ export class YouTrackClient {
         
         // Create structured error with status code and response body
         const errorMessage = this.parseErrorMessage(text, res.statusCode);
+
+        // Extract Retry-After header for 429 responses so callers can honour it
+        const retryAfterRaw = res.statusCode === HTTP_STATUS.TOO_MANY_REQUESTS
+          ? (res.headers['retry-after'] as string | undefined)
+          : undefined;
+        const retryAfterSeconds = retryAfterRaw ? parseFloat(retryAfterRaw) : undefined;
+
         throw new MCPError(
           errorMessage,
           this.getErrorTypeFromStatus(res.statusCode),
@@ -131,7 +187,10 @@ export class YouTrackClient {
               url: path,
               method: options.method || 'GET',
               statusCode: res.statusCode,
-              responseBody: text
+              responseBody: text,
+              ...(retryAfterSeconds !== undefined && !Number.isNaN(retryAfterSeconds)
+                ? { retryAfter: retryAfterSeconds }
+                : {})
             },
             suggestions: this.getErrorSuggestions(res.statusCode)
           }

@@ -16,6 +16,7 @@ import { UpdateIssueAction } from "./actions/update-issue-action.js";
 import { SearchIssuesAction } from "./actions/search-issues-action.js";
 import { LinkIssuesAction } from "./actions/link-issues-action.js";
 import { GetAttachmentsAction } from "./actions/get-attachments-action.js";
+import { DeleteIssueAction } from "./actions/delete-issue-action.js";
 
 // ── Dispatch table ─────────────────────────────────────────────────────────
 // Adding a new action: create a class in ./actions/, add one line here.
@@ -27,6 +28,7 @@ const ACTION_HANDLERS = {
   search:         new SearchIssuesAction(),
   link:           new LinkIssuesAction(),
   getAttachments: new GetAttachmentsAction(),
+  delete:         new DeleteIssueAction(),
 } as const;
 
 type IssueAction = keyof typeof ACTION_HANDLERS;
@@ -42,14 +44,15 @@ registerTool(
     "  'update'  — update any issue field, change state/assignee (workflow transition), or add a comment\n" +
     "  'search'  — find issues by project, assignee, state, or a raw YouTrack query string. Returns up to 42 results by default — if the response includes more matches than returned, use the 'limit' parameter or a more specific query.\n" +
     "  'link'    — create relationship links (Subtask, Depends, Relates, …) between existing issues\n" +
-    "  'getAttachments' — retrieve file attachments for an issue",
+    "  'getAttachments' — retrieve file attachments for an issue\n" +
+    "  'delete'  — permanently delete an issue by ID",
   "issues",
   {
     action: {
       type: "string",
       description:
-        "Action to perform: 'create', 'get', 'update', 'search', 'link', 'getAttachments'",
-      enum: ["create", "get", "update", "search", "link", "getAttachments"],
+        "Action to perform: 'create', 'get', 'update', 'search', 'link', 'getAttachments', 'delete'",
+      enum: ["create", "get", "update", "search", "link", "getAttachments", "delete"],
       required: true,
     },
 
@@ -101,7 +104,7 @@ registerTool(
     id: {
       type: "string",
       description:
-        "Issue ID (e.g., 'TH-123'). Required for 'get', 'update', and 'getAttachments'.",
+        "Issue ID (e.g., 'TH-123'). Required for 'get', 'update', 'getAttachments', and 'delete'.",
       required: false,
     },
 

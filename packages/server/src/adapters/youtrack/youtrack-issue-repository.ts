@@ -13,7 +13,7 @@ import {
   BulkUpdateResult,
   LinkDirection,
 } from "../../ports/issue-repository.js";
-import { YouTrackIssue, Attachment, IssueFieldsInput } from "../../youtrack/types.js";
+import { YouTrackIssue, Attachment, IssueFieldsInput, IssueActivity } from "../../youtrack/types.js";
 import {
   searchIssues,
   getIssue,
@@ -28,6 +28,7 @@ import {
   getUnresolvedIssues,
   getIssuesByAssignee,
   getOverdueIssues,
+  getIssueHistory,
 } from "../../youtrack/issues.js";
 import {
   assignIssue,
@@ -143,5 +144,9 @@ export class YouTrackIssueRepository implements IIssueRepository {
 
   async getAttachments(id: string): Promise<Attachment[]> {
     return getAttachments(id);
+  }
+
+  async getHistory(id: string, top?: number): Promise<IssueActivity[]> {
+    return getIssueHistory(id, top);
   }
 }

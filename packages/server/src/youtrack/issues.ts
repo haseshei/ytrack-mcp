@@ -2,7 +2,7 @@
 
 import { getYouTrackClient } from "./client.js";
 import { YouTrackQueryBuilder } from "./query-builder.js";
-import { YouTrackIssue, BulkUpdateInput, BulkUpdateResult, IssueFieldsInput } from "./types.js";
+import { YouTrackIssue, BulkUpdateInput, BulkUpdateResult, IssueFieldsInput, IssueActivity } from "./types.js";
 import { LIMITS } from "../config/index.js";
 import { MCPError, YouTrackErrorHandler } from "../error-handling.js";
 import { createLogger, LogLevel } from "../logging/logger.js";
@@ -359,4 +359,32 @@ export async function getIssuesByAssignee(assigneeLogin: string, top: number = L
 export async function getOverdueIssues(projectKey?: string, top: number = LIMITS.DEFAULT_ISSUE_LIMIT): Promise<YouTrackIssue[]> {
   const { query, orderBy } = YouTrackQueryBuilder.overdueIssues(projectKey).limit(top).build();
   return executeSearch('getOverdueIssues', query, orderBy, top, { projectKey, limit: top });
+}
+
+export async function getIssueHistory(id: string, top: number = 20): Promise<IssueActivity[]> {
+  try {
+    logger.debug('Getting issue history', { issueId: id, top });
+
+    const fields = 'id,timestamp,author(login,fullName),added(id,name,text,$type),removed(id,name,text,$type),field(id,name,$type),category(id)';
+    const categories = 'CustomFieldCategory,SprintCategory,LinksCategory,IssueCreatedCategory,IssueResolvedCategory,CommentCategory';
+    const activities = await client().request(
+      `/api/issues/${encodeURIComponent(id)}/activities?fields=${fields}&categories=${categories}&$top=${top}`
+    );
+
+    logger.info('Issue history retrieved successfully', { issueId: id, count: activities.length });
+
+    return activities as IssueActivity[];
+  } catch (error) {
+    logger.error('Failed to get issue history', {
+      operation: 'getIssueHistory',
+      issueId: id,
+      error: error instanceof Error ? error.message : String(error)
+    });
+
+    if (!(error instanceof MCPError)) {
+      throw YouTrackErrorHandler.handleYouTrackError(error, 'getIssueHistory');
+    }
+
+    throw error;
+  }
 }

@@ -17,6 +17,7 @@ import { SearchIssuesAction } from "./actions/search-issues-action.js";
 import { LinkIssuesAction } from "./actions/link-issues-action.js";
 import { GetAttachmentsAction } from "./actions/get-attachments-action.js";
 import { DeleteIssueAction } from "./actions/delete-issue-action.js";
+import { GetHistoryAction } from "./actions/get-history-action.js";
 
 // ── Dispatch table ─────────────────────────────────────────────────────────
 // Adding a new action: create a class in ./actions/, add one line here.
@@ -29,6 +30,7 @@ const ACTION_HANDLERS = {
   link:           new LinkIssuesAction(),
   getAttachments: new GetAttachmentsAction(),
   delete:         new DeleteIssueAction(),
+  getHistory:     new GetHistoryAction(),
 } as const;
 
 type IssueAction = keyof typeof ACTION_HANDLERS;
@@ -45,14 +47,15 @@ registerTool(
     "  'search'  — find issues by project, assignee, state, or a raw YouTrack query string. Returns up to 42 results by default — if the response includes more matches than returned, use the 'limit' parameter or a more specific query.\n" +
     "  'link'    — create relationship links (Subtask, Depends, Relates, …) between existing issues\n" +
     "  'getAttachments' — retrieve file attachments for an issue\n" +
-    "  'delete'  — permanently delete an issue by ID",
+    "  'delete'  — permanently delete an issue by ID\n" +
+    "  'getHistory' — retrieve the activity stream / change log for an issue (who changed what and when)",
   "issues",
   {
     action: {
       type: "string",
       description:
-        "Action to perform: 'create', 'get', 'update', 'search', 'link', 'getAttachments', 'delete'",
-      enum: ["create", "get", "update", "search", "link", "getAttachments", "delete"],
+        "Action to perform: 'create', 'get', 'update', 'search', 'link', 'getAttachments', 'delete', 'getHistory'",
+      enum: ["create", "get", "update", "search", "link", "getAttachments", "delete", "getHistory"],
       required: true,
     },
 
@@ -100,11 +103,11 @@ registerTool(
       required: false,
     },
 
-    // ── get / update / link / getAttachments ─────────────────────────────
+    // ── get / update / link / getAttachments / getHistory ────────────────
     id: {
       type: "string",
       description:
-        "Issue ID (e.g., 'TH-123'). Required for 'get', 'update', 'getAttachments', and 'delete'.",
+        "Issue ID (e.g., 'TH-123'). Required for 'get', 'update', 'getAttachments', 'delete', and 'getHistory'.",
       required: false,
     },
 
@@ -233,6 +236,17 @@ registerTool(
         },
         required: ["from", "to", "type"],
       },
+    },
+
+    // ── getHistory ────────────────────────────────────────────────────────
+    top: {
+      type: "integer",
+      description:
+        "Maximum number of activity events to return for 'getHistory' action. Defaults to 20. Max 100.",
+      default: 20,
+      minimum: 1,
+      maximum: 100,
+      required: false,
     },
 
     // ── getAttachments ────────────────────────────────────────────────────

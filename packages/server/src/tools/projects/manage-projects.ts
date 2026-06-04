@@ -18,6 +18,7 @@ import { GetFieldValuesAction } from "./actions/get-field-values-action.js";
 import { CurrentUserAction } from "./actions/current-user-action.js";
 import { UserSearchAction } from "./actions/user-search-action.js";
 import { CheckPermissionsAction } from "./actions/check-permissions-action.js";
+import { SavedSearchesAction } from "./actions/saved-searches-action.js";
 
 // ── Dispatch table ─────────────────────────────────────────────────────────
 
@@ -30,6 +31,7 @@ const ACTION_HANDLERS = {
   currentUser:        new CurrentUserAction(),
   userSearch:         new UserSearchAction(),
   checkPermissions:   new CheckPermissionsAction(),
+  savedSearches:      new SavedSearchesAction(),
 } as const;
 
 type ProjectAction = keyof typeof ACTION_HANDLERS;
@@ -38,7 +40,7 @@ type ProjectAction = keyof typeof ACTION_HANDLERS;
 
 registerTool(
   "manageProjects",
-  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, 'getFieldValues' to discover valid custom field values for a project (required before using searchIssues queries or bulk commands), 'currentUser' to get details about the currently authenticated user, 'userSearch' to look up YouTrack users by name or login (useful before assigning issues), 'checkPermissions' to verify what roles and permissions are available in a project before attempting writes, or 'savedSearches' to list team-defined saved queries.",
+  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, 'getFieldValues' to discover valid custom field values for a project (required before using searchIssues queries or bulk commands), 'currentUser' to get details about the currently authenticated user, 'userSearch' to look up YouTrack users by name or login (useful before assigning issues), 'checkPermissions' to verify what roles and permissions are available in a project before attempting writes, or 'savedSearches' to list team-defined named filters/saved queries that can be reused in issue searches.",
   "projects",
   {
     action: {

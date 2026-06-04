@@ -5,21 +5,21 @@ import { Project, User } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
 import { VALIDATION } from "../config/index.js";
 import { createLogger, LogLevel } from "../logging/logger.js";
-import { invalidateProjectCache, invalidateProjectCustomFieldsCache, findProjectByKeyCached, getProjectCustomFieldsCached } from "./metadata-cache-integration.js";
+import { invalidateProjectCache, findProjectByKeyCached, getProjectCustomFieldsCached } from "./metadata-cache-integration.js";
 
 const client = () => getYouTrackClient();
 const logger = createLogger('Projects', LogLevel.INFO);
 
 // Project creation interface
 export interface ProjectCreationOptions {
-  name: string;                    // Human-readable project name
-  key: string;                     // Short project identifier (e.g., "MYPROJ")
-  description?: string;            // Project description
-  template?: 'scrum' | 'kanban' | 'basic'; // Project template with Agile support
-  workflow?: string;               // Workflow configuration
-  visibility?: 'private' | 'public'; // Project visibility
-  lead: string;                    // Project lead user (required)
-  createAgileBoard?: boolean;      // Whether to create Agile board automatically
+  name: string;
+  key: string;
+  description?: string | undefined;
+  template?: 'scrum' | 'kanban' | 'basic' | undefined;
+  workflow?: string | undefined;
+  visibility?: 'private' | 'public' | undefined;
+  lead: string;
+  createAgileBoard?: boolean | undefined;
 }
 
 export interface ProjectCreationResult {
@@ -32,7 +32,7 @@ export interface ProjectCreationResult {
     availableIssueTypes: string[]; // Available issue types (Epic, Story, Task, Bug)
     hasParentChildFields: boolean; // Whether parent-child relationships are configured
     hasDependencyFields: boolean;  // Whether dependency fields are available
-    boardUrl?: string;             // Agile board URL if created
+    boardUrl?: string | undefined;
   };
   initialTasks?: string[];         // IDs of any initial tasks created
 }
@@ -57,7 +57,7 @@ export interface ProjectCapabilities {
     type: 'scrum' | 'kanban';      // Board type
     url: string;                   // Board URL
   }>;
-  recommendations?: string[];      // Configuration recommendations if Agile not fully set up
+  recommendations?: string[] | undefined;
 }
 
 export interface ProjectField {
@@ -202,7 +202,7 @@ export async function createProject(options: ProjectCreationOptions): Promise<Pr
           availableIssueTypes: capabilities.availableIssueTypes,
           hasParentChildFields: capabilities.customFields.parentChild.length > 0,
           hasDependencyFields: capabilities.customFields.dependencies.length > 0,
-          boardUrl: capabilities.agileBoards.length > 0 ? capabilities.agileBoards[0].url : undefined
+          boardUrl: capabilities.agileBoards.length > 0 ? capabilities.agileBoards[0]!.url : undefined
         }
       };
     }
@@ -568,7 +568,7 @@ async function applyAgileTemplate(
       availableIssueTypes: capabilities.availableIssueTypes,
       hasParentChildFields: capabilities.customFields.parentChild.length > 0,
       hasDependencyFields: capabilities.customFields.dependencies.length > 0,
-      boardUrl: boardUrl || (capabilities.agileBoards.length > 0 ? capabilities.agileBoards[0].url : undefined)
+      boardUrl: boardUrl || (capabilities.agileBoards.length > 0 ? capabilities.agileBoards[0]!.url : undefined)
     };
     
   } catch (error) {
@@ -592,103 +592,6 @@ async function applyAgileTemplate(
 async function getProjectKey(projectId: string): Promise<string> {
   const project = await client().request(`/api/admin/projects/${projectId}?fields=shortName`);
   return project.shortName;
-}
-
-// Add Agile issue types to project
-async function addAgileIssueTypes(projectId: string): Promise<void> {
-  const agileTypes = ['Epic', 'Story', 'Task', 'Bug'];
-  
-  for (const typeName of agileTypes) {
-    try {
-      // Check if type already exists
-      const existingTypes = await getProjectIssueTypes(projectId);
-      if (existingTypes.some(type => type.name === typeName)) {
-        continue; // Type already exists
-      }
-      
-      // Add the issue type to the project
-      await client().request(`/api/admin/projects/${projectId}/issueTypes`, {
-        method: 'POST',
-        body: {
-          name: typeName,
-          $type: 'IssueType'
-        }
-      });
-      
-      // Invalidate custom fields cache after adding issue type
-      invalidateProjectCustomFieldsCache(projectId);
-    } catch (error) {
-      logger.warn('Failed to add issue type to project', {
-        typeName,
-        projectId,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    }
-  }
-}
-
-// Add parent-child relationship fields
-async function addParentChildFields(projectId: string): Promise<void> {
-  const parentChildFields = [
-    { name: 'Subtask of', type: 'issue[1]' },
-    { name: 'Parent for', type: 'issue[*]' }
-  ];
-  
-  for (const field of parentChildFields) {
-    try {
-      await client().request(`/api/admin/projects/${projectId}/customFields`, {
-        method: 'POST',
-        body: {
-          field: {
-            name: field.name,
-            fieldType: {
-              valueType: field.type,
-              $type: 'CustomFieldType'
-            },
-            $type: 'CustomField'
-          },
-          $type: 'ProjectCustomField'
-        }
-      });
-      
-      // Invalidate custom fields cache after adding field
-      invalidateProjectCustomFieldsCache(projectId);
-    } catch (error) {
-      logger.warn('Failed to add parent-child field to project', {
-        fieldName: field.name,
-        projectId,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    }
-  }
-}
-
-// Add dependency fields
-async function addDependencyFields(projectId: string): Promise<void> {
-  try {
-    await client().request(`/api/admin/projects/${projectId}/customFields`, {
-      method: 'POST',
-      body: {
-        field: {
-          name: 'Depends on',
-          fieldType: {
-            valueType: 'issue[*]',
-            $type: 'CustomFieldType'
-          },
-          $type: 'CustomField'
-        },
-        $type: 'ProjectCustomField'
-      }
-    });
-    
-    // Invalidate custom fields cache after adding field
-    invalidateProjectCustomFieldsCache(projectId);
-  } catch (error) {
-    logger.warn('Failed to add dependency field to project', {
-      projectId,
-      error: error instanceof Error ? error.message : String(error)
-    });
-  }
 }
 
 // Create Agile board for the project

@@ -11,10 +11,6 @@
 
 import { registerTool } from "../registry.js";
 import { getRepositoryContainer } from "../../ports/container.js";
-// TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
-import * as Issues from "../../youtrack/issues.js";
-import { createLink } from "../../youtrack/issue-links.js";
-import { getYouTrackClient } from "../../youtrack/client.js";
 import {
   validateProjectKey,
   validateIssueSummary,
@@ -24,6 +20,7 @@ import {
 import { VALIDATION } from "../../config/index.js";
 import { MCPError, ErrorType } from "../../error-handling.js";
 import { createLogger, LogLevel } from "../../logging/logger.js";
+import { IssueFieldsInput } from "../../youtrack/types.js";
 
 const logger = createLogger("BulkIssues", LogLevel.INFO);
 
@@ -58,15 +55,15 @@ interface FailedIssue {
 
 // ── Helper: build custom fields from IssueSpec ──────────────────────────────
 
-function buildFields(issue: IssueSpec, assignee?: string): Record<string, any> {
-  const fields: Record<string, any> = {};
-  const effectiveAssignee = issue.assignee || assignee;
+function buildFields(issue: IssueSpec, assignee?: string): IssueFieldsInput {
+  const fields: IssueFieldsInput = {};
+  const effectiveAssignee = issue.assignee ?? assignee;
 
-  if (issue.type)                        fields.Type       = { name: issue.type,     $type: "EnumBundleElement" };
-  if (issue.priority)                    fields.Priority   = { name: issue.priority, $type: "EnumBundleElement" };
-  if (effectiveAssignee)                 fields.Assignee   = { login: effectiveAssignee, $type: "User" };
-  if (issue.estimate !== undefined)      fields.Estimation = { minutes: Math.round(issue.estimate * 60), $type: "PeriodIssueCustomField" };
-  if (issue.tags && issue.tags.length > 0) fields.Tags     = issue.tags.map((tag: string) => ({ name: tag }));
+  if (issue.type)                          fields.Type       = { name: issue.type,     $type: "EnumBundleElement" };
+  if (issue.priority)                      fields.Priority   = { name: issue.priority, $type: "EnumBundleElement" };
+  if (effectiveAssignee)                   fields.Assignee   = { login: effectiveAssignee };
+  if (issue.estimate !== undefined)        fields.Estimation = { minutes: Math.round(issue.estimate * 60) };
+  if (issue.tags && issue.tags.length > 0) fields.Tags       = issue.tags.map((tag: string) => ({ name: tag }));
 
   return fields;
 }
@@ -113,7 +110,7 @@ function detectCircularReferences(issues: HierarchyIssueSpec[]): { hasCircular: 
     if (!visited.has(i)) {
       const result = hasCycle(i, []);
       if (result.found) {
-        return { hasCircular: true, cycle: result.cycle.map((idx) => issues[idx].summary) };
+        return { hasCircular: true, cycle: result.cycle.map((idx) => issues[idx]!.summary) };
       }
     }
   }
@@ -338,7 +335,10 @@ registerTool(
         const results = await Promise.allSettled(
           issues.map(async (issue: IssueSpec, index: number) => {
             const fields = buildFields(issue, defaultAssignee);
-            const created = await issueRepo.create(project, issue.summary, { description: issue.description, ...fields });
+            const created = await issueRepo.create(project, issue.summary, {
+              ...(issue.description !== undefined ? { description: issue.description } : {}),
+              ...fields
+            });
             return { index, issue: created, originalSummary: issue.summary };
           })
         );
@@ -349,7 +349,7 @@ registerTool(
         results.forEach((result, index) => {
           if (result.status === "fulfilled") {
             const { issue } = result.value;
-            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${getYouTrackClient().getBaseUrl()}/issue/${issue.idReadable}` });
+            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${process.env.YT_BASE}/issue/${issue.idReadable}` });
             logger.debug("Issue created", { index, issueId: issue.idReadable });
           } else {
             const errorMessage = result.reason instanceof Error ? result.reason.message : String(result.reason);
@@ -416,19 +416,22 @@ registerTool(
         const creationResults = await Promise.allSettled(
           issues.map(async (issue: HierarchyIssueSpec, index: number) => {
             const fields = buildFields(issue, defaultAssignee);
-            const created = await issueRepo.create(project, issue.summary, { description: issue.description, ...fields });
+            const created = await issueRepo.create(project, issue.summary, {
+              ...(issue.description !== undefined ? { description: issue.description } : {}),
+              ...fields
+            });
             return { index, issue: created, originalSummary: issue.summary, parentRef: issue.parent };
           })
         );
 
-        const created: Array<CreatedIssue & { parent?: string }> = [];
+        const created: Array<CreatedIssue & { parent?: string | undefined }> = [];
         const failed: FailedIssue[] = [];
         const referenceMap = new Map<string, string>();
 
         creationResults.forEach((result, index) => {
           if (result.status === "fulfilled") {
             const { issue, originalSummary, parentRef } = result.value;
-            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${getYouTrackClient().getBaseUrl()}/issue/${issue.idReadable}`, parent: parentRef });
+            created.push({ id: issue.id, idReadable: issue.idReadable, summary: issue.summary, url: `${process.env.YT_BASE}/issue/${issue.idReadable}`, parent: parentRef });
             referenceMap.set(index.toString(), issue.idReadable);
             referenceMap.set(originalSummary, issue.idReadable);
           } else {
@@ -453,7 +456,7 @@ registerTool(
                 return { from: issue.idReadable, to: issue.parent!, status: "failed" as const, error: `Parent reference '${issue.parent}' not found` };
               }
               try {
-                await createLink(issue.idReadable, parentId, "Subtask", "outward");
+                await issueRepo.createLink(issue.idReadable, parentId, "Subtask", "outward");
                 if (!hierarchy[parentId]) hierarchy[parentId] = [];
                 hierarchy[parentId].push(issue.idReadable);
                 return { from: issue.idReadable, to: parentId, status: "created" as const };
@@ -475,6 +478,14 @@ registerTool(
       case "update": {
         if (!mode) throw new MCPError("mode is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_MODE" });
 
+        const issueRepo = getRepositoryContainer().issues;
+        const bulkOptions = {
+          ...(responseFormat !== undefined && { responseFormat }),
+          ...(batchSize !== undefined && { batchSize }),
+          ...(concurrency !== undefined && { concurrency }),
+        };
+        const opts = Object.keys(bulkOptions).length > 0 ? bulkOptions : undefined;
+
         if (mode === "uniform") {
           if (!issueIds || !updateFields) throw new MCPError("issueIds and updateFields are required for 'uniform' mode", ErrorType.PARAMETER_ERROR, { code: "MISSING_REQUIRED_FIELDS" });
 
@@ -483,15 +494,7 @@ registerTool(
             fieldsObject[field.name] = field.value;
           }
 
-          const options: any = {};
-          if (responseFormat) options.responseFormat = responseFormat;
-          if (batchSize !== undefined) options.batchSize = batchSize;
-          if (concurrency !== undefined) options.concurrency = concurrency;
-
-          return Issues.bulkUpdateIssues(
-            { issueIds, fields: fieldsObject },
-            Object.keys(options).length > 0 ? options : undefined
-          );
+          return issueRepo.bulkUpdate({ issueIds, fields: fieldsObject }, opts);
         } else if (mode === "per-issue") {
           if (!updates) throw new MCPError("updates array is required for 'per-issue' mode", ErrorType.PARAMETER_ERROR, { code: "MISSING_UPDATES" });
 
@@ -500,15 +503,7 @@ registerTool(
             fields: u.fields.reduce((acc: Record<string, any>, f: any) => ({ ...acc, [f.name]: f.value }), {}),
           }));
 
-          const options: any = {};
-          if (responseFormat) options.responseFormat = responseFormat;
-          if (batchSize !== undefined) options.batchSize = batchSize;
-          if (concurrency !== undefined) options.concurrency = concurrency;
-
-          return Issues.bulkUpdateIssues(
-            { updates: normalizedUpdates },
-            Object.keys(options).length > 0 ? options : undefined
-          );
+          return issueRepo.bulkUpdate({ updates: normalizedUpdates }, opts);
         } else {
           throw new MCPError(`Invalid mode: ${mode}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_MODE", details: { validModes: ["uniform", "per-issue"] } });
         }

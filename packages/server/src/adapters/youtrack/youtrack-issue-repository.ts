@@ -9,8 +9,11 @@
 import {
   IIssueRepository,
   BulkUpdateInput,
+  BulkUpdateOptions,
+  BulkUpdateResult,
+  LinkDirection,
 } from "../../ports/issue-repository.js";
-import { YouTrackIssue } from "../../youtrack/types.js";
+import { YouTrackIssue, Attachment, IssueFieldsInput } from "../../youtrack/types.js";
 import {
   searchIssues,
   getIssue,
@@ -26,7 +29,16 @@ import {
   getIssuesByAssignee,
   getOverdueIssues,
 } from "../../youtrack/issues.js";
-import { PerIssueBulkUpdate } from "../../youtrack/types.js";
+import {
+  assignIssue,
+  unassignIssue,
+  moveIssueToState,
+} from "../../youtrack/workflow.js";
+import {
+  createLink,
+  validateIssueIds,
+} from "../../youtrack/issue-links.js";
+import { getAttachments } from "../../youtrack/attachments.js";
 
 export class YouTrackIssueRepository implements IIssueRepository {
   async search(query?: string, top?: number): Promise<YouTrackIssue[]> {
@@ -40,46 +52,32 @@ export class YouTrackIssueRepository implements IIssueRepository {
   async create(
     projectKey: string,
     summary: string,
-    fields?: Record<string, unknown>
+    fields?: IssueFieldsInput
   ): Promise<YouTrackIssue> {
     // Pull description out of fields if provided so createIssue can set it
     // at the root level (not inside customFields).
-    const { description, ...rest } = (fields ?? {}) as Record<string, any>;
+    const { description, ...rest } = fields ?? {};
     return createIssue(
       projectKey,
       summary,
-      description as string | undefined,
+      typeof description === "string" ? description : undefined,
       Object.keys(rest).length > 0 ? rest : undefined
     );
   }
 
   async update(
     id: string,
-    fields: Record<string, unknown>
+    fields: IssueFieldsInput
   ): Promise<YouTrackIssue> {
-    return updateIssue(id, fields as Record<string, any>);
+    return updateIssue(id, fields);
   }
 
   async delete(id: string): Promise<void> {
     return deleteIssue(id);
   }
 
-  async bulkUpdate(updates: BulkUpdateInput[]): Promise<YouTrackIssue[]> {
-    // Convert port-style per-issue updates to the internal PerIssueBulkUpdate format.
-    const input: PerIssueBulkUpdate = {
-      updates: updates.map((u) => ({
-        issueId: u.id,
-        fields: u.fields as Record<string, any>,
-      })),
-    };
-
-    const result = await bulkUpdateIssues(input);
-
-    // Extract successfully updated issues; filter out entries that lack an issue
-    // (the orchestrator returns compact format for large batches).
-    return result.successful
-      .map((entry) => entry.issue)
-      .filter((issue): issue is YouTrackIssue => issue !== undefined);
+  async bulkUpdate(input: BulkUpdateInput, options?: BulkUpdateOptions): Promise<BulkUpdateResult> {
+    return bulkUpdateIssues(input, options);
   }
 
   async getRecent(top?: number, days?: number): Promise<YouTrackIssue[]> {
@@ -121,5 +119,29 @@ export class YouTrackIssueRepository implements IIssueRepository {
     top?: number
   ): Promise<YouTrackIssue[]> {
     return getOverdueIssues(projectKey, top);
+  }
+
+  async moveToState(id: string, stateName: string): Promise<YouTrackIssue> {
+    return moveIssueToState(id, stateName);
+  }
+
+  async assign(id: string, login: string): Promise<YouTrackIssue> {
+    return assignIssue(id, login);
+  }
+
+  async unassign(id: string): Promise<YouTrackIssue> {
+    return unassignIssue(id);
+  }
+
+  async createLink(fromId: string, toId: string, linkType: string, direction: LinkDirection = "outward"): Promise<void> {
+    return createLink(fromId, toId, linkType, direction);
+  }
+
+  async validateIds(ids: string[]): Promise<{ valid: string[]; invalid: string[] }> {
+    return validateIssueIds(ids);
+  }
+
+  async getAttachments(id: string): Promise<Attachment[]> {
+    return getAttachments(id);
   }
 }

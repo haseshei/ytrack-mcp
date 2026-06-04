@@ -18,8 +18,6 @@
 import { MCPError, ErrorType } from "../../error-handling.js";
 import {
   ValidationResult,
-  ValidationErrorDetail,
-  ValidationWarning,
   createValidResult,
   addError,
   addWarning,
@@ -382,7 +380,7 @@ export function validateNoCircularReferences(
  */
 export function throwIfInvalid(validation: ValidationResult): void {
   if (!validation.isValid && validation.errors.length > 0) {
-    const firstError = validation.errors[0];
+    const firstError = validation.errors[0]!;
     throw new MCPError(
       firstError.message,
       ErrorType.VALIDATION_ERROR,

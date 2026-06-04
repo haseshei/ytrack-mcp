@@ -1,7 +1,7 @@
 /**
  * manageProjects — consolidated project tool.
  *
- * Actions: list · get · create · assessCapabilities · getFieldValues · currentUser
+ * Actions: list · get · create · assessCapabilities · getFieldValues · currentUser · userSearch · checkPermissions · savedSearches
  *
  * Each action is implemented as a class in ./actions/. This file owns only
  * the MCP parameter schema and the single-line dispatch table.
@@ -17,6 +17,7 @@ import { AssessCapabilitiesAction } from "./actions/assess-capabilities-action.j
 import { GetFieldValuesAction } from "./actions/get-field-values-action.js";
 import { CurrentUserAction } from "./actions/current-user-action.js";
 import { UserSearchAction } from "./actions/user-search-action.js";
+import { CheckPermissionsAction } from "./actions/check-permissions-action.js";
 
 // ── Dispatch table ─────────────────────────────────────────────────────────
 
@@ -28,6 +29,7 @@ const ACTION_HANDLERS = {
   getFieldValues:     new GetFieldValuesAction(),
   currentUser:        new CurrentUserAction(),
   userSearch:         new UserSearchAction(),
+  checkPermissions:   new CheckPermissionsAction(),
 } as const;
 
 type ProjectAction = keyof typeof ACTION_HANDLERS;
@@ -36,13 +38,13 @@ type ProjectAction = keyof typeof ACTION_HANDLERS;
 
 registerTool(
   "manageProjects",
-  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, 'getFieldValues' to discover valid custom field values for a project (required before using searchIssues queries or bulk commands), 'currentUser' to get details about the currently authenticated user, or 'userSearch' to look up YouTrack users by name or login (useful before assigning issues).",
+  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, 'getFieldValues' to discover valid custom field values for a project (required before using searchIssues queries or bulk commands), 'currentUser' to get details about the currently authenticated user, 'userSearch' to look up YouTrack users by name or login (useful before assigning issues), 'checkPermissions' to verify what roles and permissions are available in a project before attempting writes, or 'savedSearches' to list team-defined saved queries.",
   "projects",
   {
     action: {
       type: "string",
-      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities', 'getFieldValues', 'currentUser', 'userSearch'",
-      enum: ["list", "get", "create", "assessCapabilities", "getFieldValues", "currentUser", "userSearch"],
+      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities', 'getFieldValues', 'currentUser', 'userSearch', 'checkPermissions', 'savedSearches'",
+      enum: ["list", "get", "create", "assessCapabilities", "getFieldValues", "currentUser", "userSearch", "checkPermissions", "savedSearches"],
       required: true
     },
     projectKey: {
@@ -132,9 +134,14 @@ registerTool(
     },
     top: {
       type: "integer",
-      description: "Maximum number of results to return for 'userSearch' action (default: 10, max: 50)",
+      description: "Maximum number of results to return for 'userSearch' or 'savedSearches' action (default: 10 for userSearch, 50 for savedSearches; max: 50)",
       minimum: 1,
       maximum: 50,
+      required: false
+    },
+    project: {
+      type: "string",
+      description: "Project shortName (e.g., 'CI') - required for 'checkPermissions' action",
       required: false
     }
   },

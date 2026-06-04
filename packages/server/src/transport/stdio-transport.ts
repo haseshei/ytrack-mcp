@@ -1,12 +1,11 @@
 // Stdio transport implementation for Kiro integration
 
-import { 
-  StdioTransportConfig, 
-  TransportType, 
+import {
+  StdioTransportConfig,
+  TransportType,
   TransportEvents,
   MCPMessage,
   MCPResponse,
-  LogLevel,
   TransportError,
   TransportErrorType
 } from "./interfaces.js";
@@ -284,11 +283,13 @@ export class StdioTransport extends BaseTransport {
   }
   
   private async processMessage(messageText: string): Promise<void> {
+    // Keep message in outer scope so the catch block can use its id.
+    let message: MCPMessage | null = null;
+    let errorCode: number = JSONRPC_ERRORS.PARSE_ERROR;
+
     try {
-      // Parse JSON message
-      let message: MCPMessage;
       try {
-        message = JSON.parse(messageText);
+        message = JSON.parse(messageText) as MCPMessage;
       } catch (parseError) {
         throw new TransportError(
           `Invalid JSON message: ${parseError instanceof Error ? parseError.message : String(parseError)}`,
@@ -296,18 +297,34 @@ export class StdioTransport extends BaseTransport {
           this.name
         );
       }
-      
-      // Handle the message through base transport
-      await this.handleMessage(message, "stdio-main");
-      
+
+      // Wrap the handler with a hard deadline so a stuck tool never blocks the queue.
+      errorCode = JSONRPC_ERRORS.INTERNAL_ERROR;
+      const deadline = TIMEOUTS.MESSAGE_HANDLER;
+      let deadlineId!: ReturnType<typeof setTimeout>;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        deadlineId = setTimeout(
+          () => reject(new TransportError(
+            `Message handler timed out after ${deadline}ms (method: ${message!.method ?? 'unknown'})`,
+            TransportErrorType.TIMEOUT,
+            this.name
+          )),
+          deadline
+        );
+      });
+
+      await Promise.race([
+        this.handleMessage(message, "stdio-main").finally(() => clearTimeout(deadlineId)),
+        timeoutPromise,
+      ]);
+
     } catch (error) {
-      // Send a JSONRPC parse-error response. We cannot re-parse the malformed
-      // messageText to extract an id (that's why we're in this catch block),
-      // so we use id: null as required by the JSON-RPC 2.0 spec for parse errors.
+      // id: null is correct for parse errors (JSON-RPC 2.0 §5); for handler errors
+      // we use the parsed id so the client can correlate the failure.
       try {
         const errorResponse = this.createErrorResponse(
-          null,
-          JSONRPC_ERRORS.PARSE_ERROR,
+          message?.id ?? null,
+          errorCode,
           error instanceof Error ? error.message : String(error)
         );
         await this.sendResponse(errorResponse);

@@ -224,7 +224,7 @@ export class TransportManager implements ITransportManager {
   public getAllStats(): Record<string, TransportStats> {
     const stats: Record<string, TransportStats> = {};
     
-    for (const [name, transport] of this.transports) {
+    for (const [name] of this.transports) {
       const transportStats = this.getTransportStats(name);
       if (transportStats) {
         stats[name] = transportStats;
@@ -283,7 +283,7 @@ export class TransportManager implements ITransportManager {
       name: string;
       type: string;
       running: boolean;
-      stats?: TransportStats;
+      stats?: TransportStats | undefined;
     }>;
   } {
     const transportDetails = Array.from(this.transports.values()).map(transport => ({

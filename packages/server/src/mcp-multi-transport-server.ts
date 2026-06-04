@@ -2,19 +2,25 @@
 
 // Multi-transport MCP server that supports both stdio and HTTP transports
 
-import { 
+import {
   TransportManagerImpl,
-  StdioTransport,
   HTTPTransport,
   MCPProtocolHandler,
-  StdioTransportConfig,
   HTTPTransportConfig,
   TransportError
 } from "./transport/index.js";
+import { Server as MCPServer } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  ListToolsRequestSchema,
+  CallToolRequestSchema,
+  McpError,
+  ErrorCode,
+} from "@modelcontextprotocol/sdk/types.js";
 import { assertEnv } from "./util.js";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { TIMEOUTS, BUFFER_SIZES, NETWORK, RATE_LIMIT, TIME } from "./config/index.js";
+import { TIMEOUTS, NETWORK, RATE_LIMIT, TIME } from "./config/index.js";
 import { createLogger, LogLevel } from "./logging/logger.js";
 import { getToolsObject, getMcpSchemas } from "./tools/index.js";
 import { warmupCache, getMetadataCache } from "./youtrack/metadata-cache-integration.js";
@@ -27,6 +33,8 @@ import { YouTrackIssueRepository } from "./adapters/youtrack/youtrack-issue-repo
 import { YouTrackProjectRepository } from "./adapters/youtrack/youtrack-project-repository.js";
 import { YouTrackArticleRepository } from "./adapters/youtrack/youtrack-article-repository.js";
 import { YouTrackWorkItemRepository } from "./adapters/youtrack/youtrack-work-item-repository.js";
+import { YouTrackCommentRepository } from "./adapters/youtrack/youtrack-comment-repository.js";
+import { YouTrackUserRepository } from "./adapters/youtrack/youtrack-user-repository.js";
 import { CachedIssueRepository } from "./adapters/cache/cached-issue-repository.js";
 import { CachedProjectRepository } from "./adapters/cache/cached-project-repository.js";
 
@@ -46,23 +54,26 @@ const STREAMING_ENABLED = process.env.STREAMING_ENABLED === "true"; // Default: 
 // Multi-transport server class
 class MultiTransportMCPServer {
   private transportManager: TransportManagerImpl;
+  // protocolHandler is only used for the optional HTTP transport path.
+  // The primary STDIO path now uses the SDK Server + StdioServerTransport directly.
   private protocolHandler: MCPProtocolHandler;
+  private sdkServer?: MCPServer;
   private shutdownHandlers: Array<() => Promise<void>> = [];
   private logger: ReturnType<typeof createLogger>;
   private connectionPool?: ConnectionPool;
-  
+
   constructor() {
     // Create logger for server component
     this.logger = createLogger('MCPServer', LOG_LEVEL);
-    
+
     // Create logger for transport manager
     const transportManagerLogger = createLogger('TransportManager', LOG_LEVEL);
     this.transportManager = new TransportManagerImpl(transportManagerLogger);
-    
+
     // Create logger for protocol handler
     const protocolLogger = createLogger('MCPProtocol', LOG_LEVEL);
-    
-    // Create protocol handler with injected dependencies
+
+    // Protocol handler retained for the optional HTTP transport.
     this.protocolHandler = new MCPProtocolHandler({
       toolRegistry: {
         getToolsObject,
@@ -70,7 +81,7 @@ class MultiTransportMCPServer {
       },
       logger: protocolLogger
     });
-    
+
     this.setupEventHandlers();
     this.setupShutdownHandlers();
   }
@@ -102,6 +113,8 @@ class MultiTransportMCPServer {
         ),
         articles: new YouTrackArticleRepository(),
         workItems: new YouTrackWorkItemRepository(),
+        comments: new YouTrackCommentRepository(),
+        users: new YouTrackUserRepository(),
       });
       this.logger.info("Repository container initialised");
 
@@ -150,7 +163,10 @@ class MultiTransportMCPServer {
       // Destroy metadata cache — cancels the cleanup interval timer
       getMetadataCache().destroy();
 
-      // Stop all transports
+      // Close SDK server (STDIO path)
+      await this.sdkServer?.close();
+
+      // Stop all transports (HTTP path)
       await this.transportManager.gracefulShutdown(TIMEOUTS.SHUTDOWN);
       
       this.logger.info("Server stopped successfully");
@@ -164,44 +180,33 @@ class MultiTransportMCPServer {
   }
   
   private async configureTransports(): Promise<void> {
-    // Configure Stdio Transport for Kiro integration
+    // Configure SDK-based STDIO transport (primary path for Claude Code / Kiro)
     if (STDIO_ENABLED) {
-      const stdioConfig: StdioTransportConfig = {
-        enabled: true,
-        timeout: TIMEOUTS.DEFAULT_OPERATION,
-        encoding: 'utf8',
-        bufferSize: BUFFER_SIZES.STDIO_DEFAULT,
-        logging: {
-          enabled: true,
-          level: LOG_LEVEL,
-          includeRequestBody: LOG_LEVEL === LogLevel.DEBUG,
-          includeResponseBody: LOG_LEVEL === LogLevel.DEBUG
+      const server = new MCPServer(
+        { name: "youtrack-mcp", version: "0.1.0" },
+        { capabilities: { tools: { listChanged: true } } }
+      );
+
+      server.setRequestHandler(ListToolsRequestSchema, async () => ({
+        tools: Object.values(getMcpSchemas()),
+      }));
+
+      server.setRequestHandler(CallToolRequestSchema, async (request) => {
+        const { name, arguments: args } = request.params;
+        const tools = getToolsObject();
+        if (!(name in tools)) {
+          throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
         }
-      };
-      
-      // Create logger for stdio transport
-      const stdioLogger = createLogger('Transport:stdio', LOG_LEVEL);
-      
-      const stdioTransport = new StdioTransport(stdioConfig, {
-        onStart: () => console.error("Stdio transport started - ready for Kiro integration"),
-        onStop: () => console.error("Stdio transport stopped"),
-        onError: (error) => console.error(`Stdio transport error: ${error.message}`),
-        onConnection: (id) => console.error(`Stdio connection established: ${id}`),
-        onDisconnection: (id) => console.error(`Stdio connection closed: ${id}`)
-      }, stdioLogger);
-      
-      // Set up message handler
-      stdioTransport.onMessage(this.protocolHandler.handleMessage.bind(this.protocolHandler));
-      
-      // Set up notification handler for tools/list_changed events
-      this.protocolHandler.onNotification((notification) => {
-        stdioTransport.sendNotification(notification).catch(error => {
-          console.error(`Failed to send notification via stdio: ${error.message}`);
-        });
+        const tool = tools[name]!;
+        const parsed = tool.input.parse(args ?? {});
+        return await tool.handler(parsed as never);
       });
-      
-      this.transportManager.registerTransport(stdioTransport);
-      this.logger.info("Configured Stdio transport for Kiro integration");
+
+      this.sdkServer = server;
+      const sdkTransport = new StdioServerTransport();
+      await server.connect(sdkTransport);
+
+      this.logger.info("SDK StdioServerTransport connected — ready for Claude Code / Kiro");
     }
     
     // Configure HTTP Transport for ChatGPT integration
@@ -423,7 +428,7 @@ async function main() {
 // and `node dist/mcp-multi-transport-server.js` both trigger main().
 const isEntrypoint = (() => {
   try {
-    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? '')).href;
   } catch {
     // Fallback: if we can't resolve the path just compare raw
     return import.meta.url === `file://${process.argv[1]}`;

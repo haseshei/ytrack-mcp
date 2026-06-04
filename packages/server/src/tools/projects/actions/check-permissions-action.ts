@@ -55,20 +55,33 @@ export class CheckPermissionsAction {
       );
     }
 
-    // Fetch roles with permissions — may 403 for non-admins
+    // Fetch roles with permissions.
+    // YouTrack 2026.1+ exposes /api/assignedRoles (canonical). Older instances expose
+    // /api/admin/projects/{id}/roles (non-standard sub-resource). Try new path first,
+    // fall back to legacy, degrade gracefully if neither is accessible (non-admin).
     let roles: ProjectRole[] = [];
     let adminAccessDenied = false;
 
-    try {
-      roles = await client.request(
-        `/api/admin/projects/${project.id}/roles?fields=id,name,permissions(key,name)`
-      );
-      if (!Array.isArray(roles)) {
-        roles = [];
+    const rolePaths = [
+      `/api/assignedRoles?project=${project.id}&fields=id,name,permissions(key,name)`,
+      `/api/admin/projects/${project.id}/roles?fields=id,name,permissions(key,name)`,
+    ];
+
+    let rolesFound = false;
+    for (const path of rolePaths) {
+      try {
+        const result = await client.request(path);
+        if (Array.isArray(result)) {
+          roles = result;
+          rolesFound = true;
+          break;
+        }
+      } catch {
+        // try next path
       }
-    } catch (err) {
-      // Treat any API error (403 permission denied, 404 endpoint not available on
-      // this YouTrack version, etc.) as graceful degradation rather than a hard fail.
+    }
+
+    if (!rolesFound) {
       adminAccessDenied = true;
     }
 

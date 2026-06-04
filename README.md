@@ -4,96 +4,71 @@ A Model Context Protocol (MCP) server that connects AI assistants to YouTrack fo
 
 ## What is this?
 
-This server lets AI assistants (like Claude in Kiro IDE or ChatGPT) interact with YouTrack through a standardized protocol. It handles issues, projects, time tracking, workflows, and articles with automatic retry logic, structured logging, and multi-transport support.
+This server lets AI assistants (like Claude) interact with YouTrack through a standardized protocol. It handles issues, projects, time tracking, workflows, and articles with automatic retry logic, structured logging, and multi-transport support (stdio for IDE integrations, HTTP for network clients).
 
 ## Quick Start
 
-### Using Docker (Recommended)
+### Using npm link / npx (Recommended for Claude Code)
+
+After cloning and building:
 
 ```bash
-# Create .env file
-cat > .env << EOF
-YT_BASE=https://your-youtrack-instance.com
-YT_TOKEN=perm:your-permanent-token
-HTTP_ENABLED=true
-STDIO_ENABLED=false
-HTTP_PORT=3333
-EOF
-
-# Start the server
-docker-compose up -d
-
-# Check logs
-docker-compose logs -f
+npm ci
+npm run build -w ytrack-mcp
 ```
 
-The server will be available at `http://localhost:3333`
+Add to your MCP config (see [Claude Code Setup](#claude-desktop--claude-code-setup) below).
 
-### Using Node.js
+### Running directly
 
 ```bash
-# Install dependencies
-npm install
+export YT_BASE=https://your-youtrack-instance.youtrack.cloud
+export YT_TOKEN=perm:your-permanent-token
 
-# Configure
-export YT_BASE=https://your-youtrack-instance.com
-export YT_TOKEN=your-youtrack-permanent-token
-
-# Build and run
-npm run build
-npm start
+npm run build -w ytrack-mcp
+npm run start -w ytrack-mcp
 ```
 
-The server starts with stdio transport by default (for Kiro IDE). For ChatGPT or other HTTP clients, use:
+The server starts with stdio transport by default. For HTTP (network clients):
 
 ```bash
-HTTP_ENABLED=true STDIO_ENABLED=false HTTP_PORT=3333 npm start
+HTTP_ENABLED=true STDIO_ENABLED=false HTTP_PORT=3000 npm run start -w ytrack-mcp
 ```
-
-## Features
-
-- **16 Consolidated Tools**: Issue creation/management, project operations, time tracking, workflow state changes, and article management
-- **Multi-Transport**: Concurrent stdio (Kiro) and HTTP (ChatGPT) support
-- **Automatic Retries**: Exponential backoff with jitter for transient failures
-- **Structured Logging**: JSON-formatted logs with configurable levels
-- **Performance Optimized**: Bulk operations with controlled concurrency, connection pooling, and metadata caching
 
 ## Available Tools
 
-### Issue Management
-- `createIssue` - Create a single issue
-- `bulkCreateIssues` - Create multiple unrelated issues
-- `createIssuesWithHierarchy` - Create issues with parent-child relationships
-- `linkIssues` - Link existing issues together
-- `searchIssues` - Find issues with flexible filtering
-- `getIssue` - Get complete issue details
-- `updateIssue` - Update issue fields
-- `bulkUpdateIssues` - Update multiple issues at once
-- `changeIssueState` - Change workflow state and assignee
-- `manageComments` - Add, update, and delete issue comments
-- `getAttachments` - List and download issue attachments
+Six tools cover all YouTrack operations. Each accepts an `action` parameter that selects the operation.
 
-### Project & Time Tracking
-- `manageProjects` - List, get, create, and assess projects
-- `manageWorkItems` - Add, get, update, delete, and total time entries
+### `manageIssues`
+Single-issue operations: `create`, `get`, `update`, `search`, `link`, `getAttachments`
 
-### User
-- `getCurrentUser` - Get the currently authenticated user's profile
+### `bulkIssues`
+Bulk operations: `create` (flat list), `createWithHierarchy` (parent-child structure), `update` (uniform or per-issue mode)
 
-### Knowledge Base
-- `manageArticles` - Create, read, update, delete articles with hierarchy support
-- `linkArticles` - Manage article parent-child relationships
+### `manageProjects`
+Project operations: `list`, `get`, `create`, `assessCapabilities`, `getFieldValues`, `currentUser`
+
+> **Tip:** Use `getFieldValues` before bulk-updating issues — it returns the valid values for custom fields like State, Priority, and Type.
+
+### `manageComments`
+Issue comment operations: `get`, `add`, `update`, `delete`
+
+### `manageWorkItems`
+Time tracking: `add`, `get`, `update`, `delete`, `total`
+
+### `manageArticles`
+Knowledge base: `list`, `get`, `create`, `update`, `delete`, `listTags`, `appendContent`, `prependContent`, `replaceInContent`, `getChildren`, `getParent`, `setParent`, `removeParent`
 
 ## Configuration
 
-### Required Environment Variables
+### Required
 
 ```bash
-YT_BASE=https://your-youtrack-instance.com
+YT_BASE=https://your-youtrack-instance.youtrack.cloud
 YT_TOKEN=perm:your-permanent-token
 ```
 
-### Optional Configuration
+### Optional
 
 ```bash
 # Transport
@@ -105,33 +80,25 @@ HTTP_HOST=0.0.0.0           # HTTP server host (default: 0.0.0.0)
 # Logging
 LOG_LEVEL=INFO              # ERROR, WARN, INFO, or DEBUG (default: INFO)
 
-# Performance (Bulk Operations)
+# Bulk operation performance
 BULK_UPDATE_MAX_CONCURRENT=10     # Max simultaneous requests (default: 10)
 BULK_UPDATE_BATCH_SIZE=50         # Issues per batch (default: 50)
 ```
 
-See [Configuration Guide](docs/BULK_UPDATE_CONFIGURATION.md) for advanced options.
-
-## Documentation
-
-- [Multi-Transport Setup Guide](docs/MULTI_TRANSPORT_SETUP.md) - Configuring stdio and HTTP transports
-- [Architecture Decision Records](docs/adr/) - Design decisions and rationale
-- [Bulk Update Performance Guide](docs/BULK_UPDATE_PERFORMANCE.md) - Optimization strategies for large-scale updates
-- [Configuration Guide](docs/BULK_UPDATE_CONFIGURATION.md) - Detailed configuration options
-- [Troubleshooting Guide](docs/BULK_UPDATE_TROUBLESHOOTING.md) - Common issues and solutions
+See [Bulk Update Configuration](docs/BULK_UPDATE_CONFIGURATION.md) for the full list.
 
 ## Claude Desktop / Claude Code Setup
 
-To use this server with Claude Desktop or Claude Code, add it to your MCP config.
+Add a `mcpServers` entry pointing at the built server entry point.
 
-**Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS):
+**`~/Library/Application Support/Claude/claude_desktop_config.json`** (Claude Desktop on macOS):
 
 ```json
 {
   "mcpServers": {
     "youtrack": {
       "command": "node",
-      "args": ["/path/to/dist/mcp-multi-transport-server.js"],
+      "args": ["/path/to/youtrackmcp/packages/server/dist/mcp-multi-transport-server.js"],
       "env": {
         "YT_BASE": "https://your-instance.youtrack.cloud",
         "YT_TOKEN": "perm_your_token"
@@ -141,115 +108,120 @@ To use this server with Claude Desktop or Claude Code, add it to your MCP config
 }
 ```
 
-**Claude Code** (`.claude/settings.json` in your project, or `~/.claude/settings.json` globally): add the same `mcpServers` block under the `"mcpServers"` key.
+**`~/.claude/settings.json`** (Claude Code global) or **`.claude/settings.json`** (per-project): add the same `mcpServers` block.
 
-After editing, restart Claude Desktop (or reload the window in Claude Code) to pick up the new server.
+Restart Claude Desktop or reload the window after editing.
 
 ## Development
 
 ```bash
-# Run tests
-npm test
+npm ci                            # install all workspace deps
+npm run build -w ytrack-mcp       # build server
+npm test -w ytrack-mcp            # unit + integration tests
+npm run test:watch -w ytrack-mcp  # watch mode
 
-# Run specific test suite
+# Run a specific test file
 npx vitest tests/integration/mcp-compliance.test.ts --run
 
-# Enable debug logging
-LOG_LEVEL=DEBUG npm start
+# Debug logging
+LOG_LEVEL=DEBUG npm run start -w ytrack-mcp
 ```
 
 ### Project Structure
 
 ```
-src/
-├── config/              # Configuration and constants
-├── logging/             # Structured logging
-├── transport/           # MCP transport layer (stdio/HTTP)
-├── tools/               # MCP tool implementations
-├── ports/               # Outbound port interfaces (repository contracts)
-├── adapters/            # YouTrack and cache adapter implementations
-├── performance/         # Connection pooling and metadata cache
-├── youtrack/            # YouTrack API client with retry logic
-└── mcp-multi-transport-server.ts
+packages/
+  server/src/
+  ├── ports/           # Outbound port interfaces (repository contracts)
+  ├── adapters/
+  │   ├── youtrack/    # YouTrack REST implementations
+  │   └── cache/       # Cache-aside decorator implementations
+  ├── tools/           # MCP tool registrations and action classes
+  │   ├── issues/      # manageIssues + bulkIssues
+  │   ├── projects/    # manageProjects
+  │   ├── articles/    # manageArticles
+  │   └── time-tracking/ # manageWorkItems
+  ├── youtrack/        # HTTP client, query builder, retry logic
+  ├── cache/           # MetadataCache (TTL + LRU eviction)
+  ├── bulk/            # Batch orchestrator, concurrency limiter
+  ├── transport/       # MCP stdio and HTTP transport layer
+  ├── logging/         # Structured JSON logger
+  └── config/          # Constants and environment config
+  packages/e2e/        # End-to-end test suite (requires live YouTrack)
 ```
+
+Tools are registered at startup via `registerTool()`. Each tool's handler is a dispatch table of action classes (`src/tools/*/actions/`).
+
+### Architecture
+
+The server uses a hexagonal (ports + adapters) architecture for the outbound YouTrack calls:
+
+```
+Tool → IXxxRepository (port) → YouTrackXxxRepository (adapter) → YouTrackClient → API
+                             ↗
+             CachedXxxRepository (optional cache decorator)
+```
+
+Repositories are wired at startup in `mcp-multi-transport-server.ts` and accessed via `getRepositoryContainer()`. See [ADR-001](docs/adr/001-hexagonal-outbound-ports.md) for the rationale.
 
 ## Troubleshooting
 
 ### Server won't start
 
-**"YouTrack base URL is required"**
+**"YT_BASE is required" / "YT_TOKEN is required"**
 ```bash
-export YT_BASE=https://your-youtrack-instance.com
+export YT_BASE=https://your-youtrack-instance.youtrack.cloud
 export YT_TOKEN=perm:your-token
 ```
 
 **"Port already in use"**
 ```bash
-# Find what's using the port
-lsof -i :3000
-
-# Use a different port
-HTTP_PORT=3333 npm start
-
-# Or kill the process
-kill $(lsof -t -i:3000)
+lsof -i :3000          # find what's using the port
+HTTP_PORT=3333 npm run start -w ytrack-mcp
 ```
 
 ### API calls failing
 
-**401 Unauthorized**
+**401 Unauthorized** — test your token:
 ```bash
-# Test your token
 curl -H "Authorization: Bearer $YT_TOKEN" "$YT_BASE/api/admin/projects?top=1"
+```
+If it fails, regenerate in YouTrack: Profile → Authentication → Tokens → New Token.
 
-# If it fails, regenerate your token in YouTrack:
-# Profile → Authentication → Tokens → New Token
+**429 Too Many Requests** — reduce concurrency:
+```bash
+BULK_UPDATE_MAX_CONCURRENT=3 npm run start -w ytrack-mcp
 ```
 
-**Connection timeout / ETIMEDOUT**
+**Connection timeout**
 ```bash
-# Check YouTrack is accessible
-curl -I $YT_BASE
-
-# If slow, increase timeout
-STDIO_TIMEOUT=60000 npm start
+curl -I $YT_BASE    # check YouTrack is reachable
 ```
 
-**429 Too Many Requests**
-```bash
-# Reduce concurrent requests
-BULK_UPDATE_MAX_CONCURRENT=5 npm start
-```
-
-### Testing transports
+### Testing the server manually
 
 ```bash
-# Test stdio
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | npm run start:stdio
+# stdio
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | npm run start:stdio -w ytrack-mcp
 
-# Test HTTP
+# HTTP
 curl -X POST http://localhost:3000/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 
-# Check server health
 curl http://localhost:3000/health
 ```
 
-### Debug logging
+For bulk operation issues, see the [Bulk Update Troubleshooting Guide](docs/BULK_UPDATE_TROUBLESHOOTING.md).
 
-```bash
-# Enable detailed logs
-LOG_LEVEL=DEBUG npm start
+## Documentation
 
-# Filter for errors only
-npm start 2>&1 | grep '"level":"ERROR"'
-
-# Monitor retries
-npm start 2>&1 | grep "retrying"
-```
-
-For bulk operation issues, see [Troubleshooting Guide](docs/BULK_UPDATE_TROUBLESHOOTING.md).
+- [Architecture Decision Records](docs/adr/) — design decisions and rationale
+- [Improvement Plan](docs/IMPROVEMENT_PLAN.md) — implemented changes by phase
+- [Multi-Transport Setup](docs/MULTI_TRANSPORT_SETUP.md) — configuring stdio and HTTP transports
+- [Bulk Update Performance](docs/BULK_UPDATE_PERFORMANCE.md) — tuning large-scale updates
+- [Bulk Update Configuration](docs/BULK_UPDATE_CONFIGURATION.md) — all configuration options
+- [Bulk Update Troubleshooting](docs/BULK_UPDATE_TROUBLESHOOTING.md) — common issues
 
 ## License
 

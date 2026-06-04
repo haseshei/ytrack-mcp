@@ -24,9 +24,10 @@ Problems:
 
 ### Short-term (Phase 1 + 2)
 
-1. **Unify tag cache into `MetadataCache`**: Remove the standalone `tagCache` Map from `articles.ts`. Expose `invalidateTagCache(projectId)` from `articles.ts` and call it from `invalidateProjectCache()` in `metadata-cache-integration.ts`.
+1. **Wire tag cache invalidation**: Expose `invalidateTagCache(projectId)` from `articles.ts` and call it from `invalidateProjectCache()` in `metadata-cache-integration.ts`. ✅ Done.
+   The standalone `tagCache` Map in `articles.ts` remains for now — it has its own 5-minute TTL and is separate from `MetadataCache`. Full unification is deferred to future work.
 
-2. **Fix cleanup timer leak**: `MetadataCache.destroy()` already exists. Call it in `MultiTransportMCPServer.stop()`.
+2. **Fix cleanup timer leak**: `MetadataCache.destroy()` already exists. Call it in `MultiTransportMCPServer.stop()`. ✅ Done.
 
 ### Long-term (Phase 3)
 

@@ -978,9 +978,10 @@ async function detectCircularReference(
       
       visited.add(currentId);
       
-      // Get parent of current article
+      // Get parent of current article, traverse via idReadable to stay consistent
+      // with the readable IDs passed into this function by callers.
       const article = await getArticle(currentId);
-      currentId = article.parentArticle?.id || null;
+      currentId = article.parentArticle?.idReadable || null;
     }
     
     logger.debug('No circular reference detected', { childArticleId, parentArticleId });

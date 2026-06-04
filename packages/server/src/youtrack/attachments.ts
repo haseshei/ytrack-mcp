@@ -21,7 +21,7 @@ export async function deleteAttachment(issueId: string, attachmentId: string): P
 
 // Note: File upload would require multipart/form-data handling
 // which is more complex and would need additional implementation
-export async function uploadAttachment(issueId: string, fileName: string, fileData: Buffer): Promise<Attachment> {
+export async function uploadAttachment(_issueId: string, _fileName: string, _fileData: Buffer): Promise<Attachment> {
   // This would need proper multipart form handling
   throw new Error("File upload not implemented - requires multipart/form-data support");
 }

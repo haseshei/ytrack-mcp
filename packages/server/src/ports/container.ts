@@ -20,12 +20,16 @@ import { IIssueRepository } from "./issue-repository.js";
 import { IProjectRepository } from "./project-repository.js";
 import { IArticleRepository } from "./article-repository.js";
 import { IWorkItemRepository } from "./work-item-repository.js";
+import { ICommentRepository } from "./comment-repository.js";
+import { IUserRepository } from "./user-repository.js";
 
 export interface RepositoryContainer {
   readonly issues: IIssueRepository;
   readonly projects: IProjectRepository;
   readonly articles: IArticleRepository;
   readonly workItems: IWorkItemRepository;
+  readonly comments: ICommentRepository;
+  readonly users: IUserRepository;
 }
 
 let container: RepositoryContainer | null = null;

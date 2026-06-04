@@ -92,7 +92,9 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
     // Response is human-readable: "Found N projects: A, B, ..."
     const text = (result.content as Array<{ text: string }>)[0].text;
     expect(text).toMatch(/Found \d+ project/);
-    expect(text).toContain(YT_PROJECT);
+    // Project details live in structuredContent; the summary is intentionally concise.
+    const projects = (result as any).structuredContent?.projects ?? [];
+    expect(projects.some((p: any) => p.shortName === YT_PROJECT)).toBe(true);
   });
 
   it('creates and retrieves an issue', async () => {
@@ -107,9 +109,9 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
     });
     expect(createResult.isError).toBeFalsy();
 
-    // Response text is: "Issue <PROJECT-N>: <summary> (<state>)"
+    // Response text is: "<PROJECT-N>: <summary>"
     const createText = (createResult.content as Array<{ text: string }>)[0].text;
-    const idMatch = createText.match(/Issue ([\w]+-\d+):/);
+    const idMatch = createText.match(/([\w]+-\d+):/);
     expect(idMatch, `Could not extract issue ID from: "${createText}"`).toBeTruthy();
     const issueId = idMatch![1];
 
@@ -135,8 +137,8 @@ describe.skipIf(skip)('MCP stdio transport (e2e)', () => {
     expect(result.isError).toBeFalsy();
     const text = (result.content as Array<{ text: string }>)[0].text;
     // The create test already inserted an issue, so search must return at least one result.
-    // Response format: "Found N issues: ID1, ID2, ..." or "Issue ID: summary (state)"
-    expect(text).toMatch(/Found \d+ issues?:|Issue [A-Z0-9]+-\d+:/);
+    // Response format: "Found N issues" (details in structuredContent)
+    expect(text).toMatch(/Found \d+ issues?/);
   });
 
   it('returns an error response for invalid tool input', async () => {

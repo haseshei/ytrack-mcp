@@ -19,6 +19,8 @@ export const TIMEOUTS = {
   STDOUT_DRAIN: 5000,
   /** Timeout for YouTrack API requests */
   YOUTRACK_API: 30000,
+  /** Hard deadline for a single MCP message handler (backstop against stuck tools) */
+  MESSAGE_HANDLER: 120_000,
 } as const;
 
 /**
@@ -65,6 +67,8 @@ export const NETWORK = {
   DEFAULT_HTTP_HOST: '0.0.0.0',
   /** Maximum number of concurrent HTTP connections */
   MAX_HTTP_CONNECTIONS: 100,
+  /** Maximum concurrent in-flight YouTrack API requests */
+  MAX_CONCURRENT_API_REQUESTS: 10,
   /** Interval for heartbeat/keepalive messages (in milliseconds) */
   HEARTBEAT_INTERVAL: 30000,
   /** Interval for status reporting in debug mode (in milliseconds) */

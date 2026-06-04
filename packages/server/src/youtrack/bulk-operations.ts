@@ -4,9 +4,6 @@
 // NOTE: This module is re-exported via src/youtrack/index.ts but is not directly imported
 // by any tool file — it may be orphaned and is retained here for reference.
 
-import { createLogger, LogLevel } from "../logging/logger.js";
-
-const logger = createLogger('BulkOperations', LogLevel.INFO);
 
 // Task hierarchy item interface
 export interface TaskHierarchyItem {

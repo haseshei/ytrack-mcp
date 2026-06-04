@@ -1,9 +1,33 @@
-// Manage work items (time tracking) tool
+/**
+ * manageWorkItems — consolidated time-tracking tool.
+ *
+ * Actions: add · get · update · delete · total
+ *
+ * Each action is implemented as a class in ./actions/. This file owns only
+ * the MCP parameter schema and the single-line dispatch table.
+ */
 
 import { registerTool } from "../registry.js";
-import { getRepositoryContainer } from "../../ports/container.js";
-import { TIME } from "../../config/index.js";
 import { MCPError, ErrorType } from "../../error-handling.js";
+import { AddWorkItemAction } from "./actions/add-work-item-action.js";
+import { GetWorkItemsAction } from "./actions/get-work-items-action.js";
+import { UpdateWorkItemAction } from "./actions/update-work-item-action.js";
+import { DeleteWorkItemAction } from "./actions/delete-work-item-action.js";
+import { TotalWorkItemsAction } from "./actions/total-work-items-action.js";
+
+// ── Dispatch table ─────────────────────────────────────────────────────────
+
+const ACTION_HANDLERS = {
+  add:    new AddWorkItemAction(),
+  get:    new GetWorkItemsAction(),
+  update: new UpdateWorkItemAction(),
+  delete: new DeleteWorkItemAction(),
+  total:  new TotalWorkItemsAction(),
+} as const;
+
+type WorkItemAction = keyof typeof ACTION_HANDLERS;
+
+// ── Tool registration ──────────────────────────────────────────────────────
 
 registerTool(
   "manageWorkItems",
@@ -55,40 +79,19 @@ registerTool(
       required: false
     }
   },
-  async ({ action, issueId, workItemId, minutes, description, date, workType = "Development", userLogin }) => {
-    const workItems = getRepositoryContainer().workItems;
+  async (rawArgs) => {
+    const args = rawArgs as { action: WorkItemAction } & Record<string, unknown>;
+    const handler = ACTION_HANDLERS[args.action];
 
-    switch (action) {
-      case "add":
-        if (!minutes) throw new MCPError("minutes is required for 'add' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_MINUTES" });
-        return workItems.add(issueId, minutes, description, date, workType);
-
-      case "get":
-        return workItems.list(issueId);
-
-      case "update":
-        if (!workItemId) throw new MCPError("workItemId is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_WORK_ITEM_ID" });
-        if (minutes === undefined) throw new MCPError("minutes is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_MINUTES" });
-        return workItems.update(issueId, workItemId, minutes, description);
-
-      case "delete":
-        if (!workItemId) throw new MCPError("workItemId is required for 'delete' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_WORK_ITEM_ID" });
-        await workItems.delete(issueId, workItemId);
-        return { success: true, message: "Work item deleted" };
-
-      case "total": {
-        if (userLogin) {
-          const totalMinutes = await workItems.timeByUser(issueId, userLogin);
-          return { issueId, userLogin, totalMinutes, totalHours: Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES };
-        } else {
-          const totalMinutes = await workItems.totalTime(issueId);
-          return { issueId, totalMinutes, totalHours: Math.round(totalMinutes / TIME.MINUTES_PER_HOUR * TIME.HOUR_DECIMAL_PLACES) / TIME.HOUR_DECIMAL_PLACES };
-        }
-      }
-
-      default:
-        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, { code: "INVALID_ACTION", details: { validActions: ["add", "get", "update", "delete", "total"] } });
+    if (!handler) {
+      const validActions = Object.keys(ACTION_HANDLERS);
+      throw new MCPError(`Invalid action: ${args.action}. Must be one of: ${validActions.join(", ")}`, ErrorType.PARAMETER_ERROR, {
+        code: "INVALID_ACTION",
+        details: { validActions },
+      });
     }
+
+    return handler.execute(args as any);
   },
   {
     title: "Manage Work Items"

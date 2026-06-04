@@ -3,13 +3,12 @@
 import express, { Express, Request, Response } from "express";
 import cors from "cors";
 import { createServer, Server as HTTPServer } from "http";
-import { 
-  HTTPTransportConfig, 
-  TransportType, 
+import {
+  HTTPTransportConfig,
+  TransportType,
   TransportEvents,
   MCPMessage,
   MCPResponse,
-  LogLevel,
   TransportError,
   TransportErrorType,
   ConnectionInfo
@@ -182,9 +181,9 @@ export class HTTPTransport extends BaseTransport {
     
     // Request logging middleware
     if (this.config.logging?.enabled) {
-      this.app.use((req, res, next) => {
+      this.app.use((req, _res, next) => {
         const connectionId = this.getConnectionId(req);
-        
+
         this.logger.debug(`${req.method} ${req.url}`, {
           connectionId,
           userAgent: req.get('User-Agent'),
@@ -201,7 +200,7 @@ export class HTTPTransport extends BaseTransport {
     
     // Streaming support middleware
     if (httpConfig.streaming?.enabled) {
-      this.app.use((req, res, next) => {
+      this.app.use((_req, res, next) => {
         // Set headers for streaming
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
@@ -218,7 +217,7 @@ export class HTTPTransport extends BaseTransport {
   
   private setupRoutes(): void {
     // Health check endpoint
-    this.app.get('/health', (req: Request, res: Response) => {
+    this.app.get('/health', (_req: Request, res: Response) => {
       const stats = this.getStats();
       res.json({
         status: 'healthy',
@@ -230,7 +229,7 @@ export class HTTPTransport extends BaseTransport {
     });
     
     // Root endpoint for service discovery
-    this.app.get('/', (req: Request, res: Response) => {
+    this.app.get('/', (_req: Request, res: Response) => {
       res.json({
         name: 'YouTrack MCP Server',
         version: '1.0.0',
@@ -349,7 +348,7 @@ export class HTTPTransport extends BaseTransport {
     });
     
     // Error handling middleware
-    this.app.use((error: any, req: Request, res: Response, next: any) => {
+    this.app.use((error: any, req: Request, res: Response, _next: any) => {
       const connectionId = this.getConnectionId(req);
       this.handleHttpError(error, req, res, connectionId);
     });

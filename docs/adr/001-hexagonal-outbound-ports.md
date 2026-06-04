@@ -59,7 +59,7 @@ Injecting `YouTrackClient` directly into tools would solve the testability probl
 - Existing `src/youtrack/*.ts` files don't go away immediately — adapters wrap them rather than replacing, so there's a transitional period with two layers
 - Tool function signatures change (accept repository parameter instead of calling global `client()`) — all tool files need updating
 
-**Phase 3.5 status: Partial.** 10 of 16 tools have been migrated to use injected repositories. 6 tools still bypass the port layer with TODO comments: `bulkUpdateIssues`, `linkIssues`, `manageComments`, `getAttachments`, `changeIssueState`, `getCurrentUser`.
+**Phase 3 status: Complete.** All tools use `getRepositoryContainer()` — no tool file imports from `src/youtrack/` directly.
 
 ---
 

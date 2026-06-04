@@ -2,9 +2,9 @@
 
 import { getYouTrackClient } from "./client.js";
 import { YouTrackQueryBuilder } from "./query-builder.js";
-import { YouTrackIssue, BulkUpdateInput, BulkUpdateResult } from "./types.js";
+import { YouTrackIssue, BulkUpdateInput, BulkUpdateResult, IssueFieldsInput } from "./types.js";
 import { LIMITS } from "../config/index.js";
-import { MCPError, ErrorType, YouTrackErrorHandler } from "../error-handling.js";
+import { MCPError, YouTrackErrorHandler } from "../error-handling.js";
 import { createLogger, LogLevel } from "../logging/logger.js";
 import { findProjectByKeyCached } from "./metadata-cache-integration.js";
 import { 
@@ -89,7 +89,7 @@ export async function createIssue(
   projectKey: string, 
   summary: string, 
   description?: string, 
-  fields?: Record<string, any>
+  fields?: IssueFieldsInput
 ): Promise<YouTrackIssue> {
   try {
     logger.debug('Creating issue', { projectKey, summary, hasDescription: !!description, fieldCount: fields ? Object.keys(fields).length : 0 });
@@ -128,16 +128,16 @@ export async function createIssue(
   }
 }
 
-export async function updateIssue(id: string, fields: Record<string, any>): Promise<YouTrackIssue> {
+export async function updateIssue(id: string, fields: IssueFieldsInput): Promise<YouTrackIssue> {
   try {
     logger.debug('Updating issue', { issueId: id, fieldCount: Object.keys(fields).length });
-    
+
     // YouTrack API has two types of fields with different request formats:
     // 1. Standard fields (summary, description, project, etc.) go at the root level of the request body
     // 2. Custom fields (Priority, State, Assignee, etc.) go in a customFields array
     // We need to separate them to build the correct API request structure
-    const standardFields: Record<string, any> = {};
-    const customFieldsInput: Record<string, any> = {};
+    const standardFields: IssueFieldsInput = {};
+    const customFieldsInput: IssueFieldsInput = {};
     
     for (const [key, value] of Object.entries(fields)) {
       // Normalize field name to lowercase for comparison with STANDARD_ISSUE_FIELDS list

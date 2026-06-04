@@ -1,35 +1,37 @@
 /**
  * manageIssues — consolidated single-issue tool.
  *
- * Replaces: createIssue, getIssue, updateIssue, searchIssues,
- *           linkIssues, changeIssueState, getAttachments
+ * Actions: create · get · update · search · link · getAttachments
  *
- * Actions:
- *   create         — create a single issue
- *   get            — fetch full issue details by ID
- *   update         — update fields, change state/assignee, optionally add comment
- *   search         — search / filter issues
- *   link           — create links between existing issues
- *   getAttachments — retrieve file attachments for an issue
+ * Each action is implemented as a class in ./actions/. This file owns only
+ * the MCP parameter schema and the single-line dispatch table.
  */
 
 import { registerTool } from "../registry.js";
-import { getRepositoryContainer } from "../../ports/container.js";
-import { YouTrackIssue } from "../../youtrack/types.js";
-import {
-  validateIssueCreation,
-  validateProjectKey,
-  CreateIssueParams,
-} from "../validation/issue-validation.js";
-import { YouTrackQueryBuilder } from "../../youtrack/query-builder.js";
 import { VALIDATION, LIMITS } from "../../config/index.js";
 import { MCPError, ErrorType } from "../../error-handling.js";
-import { createLogger, LogLevel } from "../../logging/logger.js";
-// TODO: migrate to port layer — currently calls YouTrack directly (see src/ports/)
-import { createLink, validateIssueIds, LinkDirection } from "../../youtrack/issue-links.js";
-import * as Workflow from "../../youtrack/workflow.js";
+import { CreateIssueAction } from "./actions/create-issue-action.js";
+import { GetIssueAction } from "./actions/get-issue-action.js";
+import { UpdateIssueAction } from "./actions/update-issue-action.js";
+import { SearchIssuesAction } from "./actions/search-issues-action.js";
+import { LinkIssuesAction } from "./actions/link-issues-action.js";
+import { GetAttachmentsAction } from "./actions/get-attachments-action.js";
 
-const logger = createLogger("ManageIssues", LogLevel.INFO);
+// ── Dispatch table ─────────────────────────────────────────────────────────
+// Adding a new action: create a class in ./actions/, add one line here.
+
+const ACTION_HANDLERS = {
+  create:         new CreateIssueAction(),
+  get:            new GetIssueAction(),
+  update:         new UpdateIssueAction(),
+  search:         new SearchIssuesAction(),
+  link:           new LinkIssuesAction(),
+  getAttachments: new GetAttachmentsAction(),
+} as const;
+
+type IssueAction = keyof typeof ACTION_HANDLERS;
+
+// ── Tool registration ──────────────────────────────────────────────────────
 
 registerTool(
   "manageIssues",
@@ -250,238 +252,19 @@ registerTool(
       required: false,
     },
   },
-  async ({
-    action,
-    // create
-    project,
-    summary,
-    description,
-    type,
-    priority,
-    assignee,
-    tags,
-    // get / update
-    id,
-    // update
-    fields,
-    state,
-    comment,
-    // search
-    query,
-    recent,
-    unresolved,
-    overdue,
-    limit = LIMITS.DEFAULT_ISSUE_LIMIT,
-    // link
-    links,
-    // getAttachments
-    issueId,
-    mimeType,
-    attachmentType = "all",
-  }) => {
-    switch (action) {
-      // ── create ──────────────────────────────────────────────────────────
-      case "create": {
-        if (!project) throw new MCPError("project is required for 'create' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_PROJECT" });
-        if (!summary) throw new MCPError("summary is required for 'create' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_SUMMARY" });
+  async (rawArgs) => {
+    const args = rawArgs as { action: IssueAction } & Record<string, unknown>;
+    const handler = ACTION_HANDLERS[args.action];
 
-        const params: CreateIssueParams = { project, summary, description, type, priority, assignee, state, tags };
-        validateIssueCreation(params);
-
-        const customFields: Record<string, any> = {};
-        if (type)       customFields.Type     = { name: type,     $type: "EnumBundleElement" };
-        if (priority)   customFields.Priority = { name: priority, $type: "EnumBundleElement" };
-        if (assignee)   customFields.Assignee = { login: assignee, $type: "User" };
-        if (state)      customFields.State    = { name: state,    $type: "StateBundleElement" };
-        if (tags && tags.length > 0) customFields.Tags = tags.map((tag: string) => ({ name: tag }));
-
-        return getRepositoryContainer().issues.create(project, summary, { description, ...customFields });
-      }
-
-      // ── get ─────────────────────────────────────────────────────────────
-      case "get": {
-        if (!id) throw new MCPError("id is required for 'get' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ID" });
-        return getRepositoryContainer().issues.get(id);
-      }
-
-      // ── update ──────────────────────────────────────────────────────────
-      case "update": {
-        if (!id) throw new MCPError("id is required for 'update' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ID" });
-
-        const issueRepo = getRepositoryContainer().issues;
-        let issue: YouTrackIssue | undefined;
-
-        // Apply arbitrary field updates first
-        if (fields && fields.length > 0) {
-          const fieldsObject: Record<string, any> = {};
-          for (const field of fields) {
-            fieldsObject[field.name] = field.value;
-          }
-          issue = await issueRepo.update(id, fieldsObject);
-        }
-
-        // Apply state / assignee shortcuts (from changeIssueState)
-        if (state) {
-          issue = await Workflow.moveIssueToState(id, state);
-        }
-        if (assignee) {
-          if (assignee === "unassign") {
-            issue = await Workflow.unassignIssue(id);
-          } else {
-            issue = await Workflow.assignIssue(id, assignee);
-          }
-        }
-
-        // Add optional comment
-        if (comment) {
-          // TODO: migrate to port layer — currently calls YouTrack directly
-          const { addComment } = await import("../../youtrack/comments.js");
-          await addComment(id, comment);
-        }
-
-        // If nothing was explicitly done, do a no-op get so we still return the issue
-        if (!fields?.length && !state && !assignee) {
-          issue = await issueRepo.get(id);
-        }
-
-        return issue;
-      }
-
-      // ── search ──────────────────────────────────────────────────────────
-      case "search": {
-        const issueRepo = getRepositoryContainer().issues;
-
-        if (query) {
-          return issueRepo.search(query);
-        }
-
-        const builder = new YouTrackQueryBuilder();
-        if (project)    builder.inProject(project);
-        if (assignee) {
-          if (assignee === "me") {
-            builder.assignedToMe();
-          } else {
-            builder.assignedTo(assignee);
-          }
-        }
-        if (state)      builder.withState(state);
-        if (recent)     builder.updatedWithin(recent, "days");
-        if (unresolved) builder.unresolved();
-        if (overdue)    builder.overdue();
-
-        builder.limit(limit).orderBy("updated");
-
-        const { query: builtQuery, top } = builder.build();
-        return issueRepo.search(builtQuery, top);
-      }
-
-      // ── link ────────────────────────────────────────────────────────────
-      case "link": {
-        if (!links || links.length === 0) {
-          throw new MCPError("links array is required and cannot be empty for 'link' action", ErrorType.PARAMETER_ERROR, {
-            code: "EMPTY_LINKS_ARRAY",
-            suggestions: ["Provide at least one link specification: { from, to, type }"],
-          });
-        }
-
-        logger.info("Starting link creation", { linkCount: links.length });
-
-        // Collect all unique issue IDs
-        const allIssueIds = new Set<string>();
-        links.forEach((link: any) => {
-          allIssueIds.add(link.from);
-          allIssueIds.add(link.to);
-        });
-
-        // Validate that all issue IDs exist
-        const validation = await validateIssueIds(Array.from(allIssueIds));
-        if (validation.invalid.length > 0) {
-          throw new MCPError(
-            `Cannot create links: ${validation.invalid.length} issue ID(s) do not exist: ${validation.invalid.join(", ")}`,
-            ErrorType.PARAMETER_ERROR,
-            {
-              code: "INVALID_ISSUE_IDS",
-              details: { invalidIssueIds: validation.invalid, validIssueIds: validation.valid },
-              suggestions: [
-                "Verify that all issue IDs exist in YouTrack",
-                "Use the 'search' action to find valid issue IDs",
-              ],
-            }
-          );
-        }
-
-        // TODO: migrate to port layer — currently calls YouTrack directly
-        const results = await Promise.allSettled(
-          links.map(async (link: any) => {
-            const direction: LinkDirection = link.direction || "outward";
-            await createLink(link.from, link.to, link.type, direction);
-            return { from: link.from, to: link.to, type: link.type, direction };
-          })
-        );
-
-        const linkResults: any[] = [];
-        const missingLinkTypes = new Set<string>();
-
-        results.forEach((result, index) => {
-          const link = links[index];
-          if (result.status === "fulfilled") {
-            linkResults.push({ from: link.from, to: link.to, type: link.type, status: "created" });
-          } else {
-            const errorMessage = result.reason instanceof Error ? result.reason.message : String(result.reason);
-            linkResults.push({ from: link.from, to: link.to, type: link.type, status: "failed", error: errorMessage });
-            if (
-              errorMessage.toLowerCase().includes("link type") ||
-              errorMessage.toLowerCase().includes("not found") ||
-              errorMessage.toLowerCase().includes("unavailable")
-            ) {
-              missingLinkTypes.add(link.type);
-            }
-          }
-        });
-
-        const successfulLinks = linkResults.filter((l) => l.status === "created").length;
-        const failedLinks = linkResults.filter((l) => l.status === "failed").length;
-
-        return {
-          links: linkResults,
-          summary: { totalLinks: links.length, successfulLinks, failedLinks },
-          configurationIssues: {
-            missingLinkTypes: Array.from(missingLinkTypes),
-            invalidIssueIds: [],
-          },
-        };
-      }
-
-      // ── getAttachments ──────────────────────────────────────────────────
-      case "getAttachments": {
-        const targetId = issueId || id;
-        if (!targetId) {
-          throw new MCPError("issueId is required for 'getAttachments' action", ErrorType.PARAMETER_ERROR, { code: "MISSING_ISSUE_ID" });
-        }
-
-        // TODO: migrate to port layer — currently calls YouTrack directly
-        const { getAttachments } = await import("../../youtrack/attachments.js");
-        let attachments = await getAttachments(targetId);
-
-        if (mimeType) {
-          attachments = attachments.filter((att: any) => att.mimeType?.startsWith(mimeType));
-        } else if (attachmentType === "images") {
-          attachments = attachments.filter((att: any) => att.mimeType?.startsWith("image/"));
-        } else if (attachmentType === "documents") {
-          attachments = attachments.filter(
-            (att: any) => att.mimeType?.startsWith("application/") || att.mimeType?.startsWith("text/")
-          );
-        }
-
-        return attachments;
-      }
-
-      default:
-        throw new MCPError(`Invalid action: ${action}`, ErrorType.PARAMETER_ERROR, {
-          code: "INVALID_ACTION",
-          suggestions: ["Valid actions: create, get, update, search, link, getAttachments"],
-        });
+    if (!handler) {
+      const validActions = Object.keys(ACTION_HANDLERS);
+      throw new MCPError(`Invalid action: ${args.action}. Must be one of: ${validActions.join(", ")}`, ErrorType.PARAMETER_ERROR, {
+        code: "INVALID_ACTION",
+        details: { validActions },
+      });
     }
+
+    return handler.execute(args as any);
   },
   {
     title: "Manage YouTrack Issues",

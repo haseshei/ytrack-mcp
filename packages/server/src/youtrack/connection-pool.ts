@@ -125,7 +125,7 @@ export class ConnectionPool implements IConnectionPool {
   private connections: Map<string, PooledConnection> = new Map();
   private config: ConnectionPoolConfig;
   private nextConnectionId = 1;
-  private cleanupIntervalId?: NodeJS.Timeout;
+  private cleanupIntervalId?: NodeJS.Timeout | undefined;
   
   // Metrics
   private totalCreated = 0;
@@ -255,7 +255,7 @@ export class ConnectionPool implements IConnectionPool {
     const now = Date.now();
     const staleThreshold = this.config.keepAliveTimeout;
     
-    for (const [id, connection] of this.connections.entries()) {
+    for (const [_id, connection] of this.connections.entries()) {
       // Only clean up idle connections
       if (!connection.inUse) {
         const idleTime = now - connection.lastUsed;

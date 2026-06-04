@@ -1,18 +1,13 @@
 // Shared MCP protocol layer that works with all transports
 
-import { 
-  MCPMessage, 
-  MCPResponse, 
-  MessageHandler,
-  LogLevel,
-  TransportError,
-  TransportErrorType
+import {
+  MCPMessage,
+  MCPResponse
 } from "./interfaces.js";
-import { 
-  MCPError, 
-  ErrorType, 
+import {
+  MCPError,
+  ErrorType,
   JSONRPCErrorCode,
-  ParameterValidator,
   YouTrackErrorHandler
 } from "../error-handling.js";
 import { LIMITS, JSONRPC_ERRORS } from "../config/index.js";
@@ -231,7 +226,7 @@ export class MCPProtocolHandler {
     }
   }
   
-  private async routeMessage(method: string, params: any, id?: number | string | null): Promise<any> {
+  private async routeMessage(method: string, params: any, _id?: number | string | null): Promise<any> {
     // Normalize method name (accept both slash and dot notation)
     const normalizedMethod = method.replace(/\./g, '/');
     

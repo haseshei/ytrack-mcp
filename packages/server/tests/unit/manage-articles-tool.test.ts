@@ -146,7 +146,7 @@ describe('manageArticles tool', () => {
 
       await handler(input);
 
-      expect(listArticlesMock).toHaveBeenCalledWith(0, 10);
+      expect(listArticlesMock).toHaveBeenCalledWith(0, 11); // top+1 for hasMore detection
       expect(getArticleMock).not.toHaveBeenCalled();
       expect(createArticleMock).not.toHaveBeenCalled();
     });
@@ -274,7 +274,7 @@ describe('manageArticles tool', () => {
 
         await handler(input);
 
-        expect(listArticlesMock).toHaveBeenCalledWith(undefined, undefined);
+        expect(listArticlesMock).toHaveBeenCalledWith(undefined, 43); // DEFAULT_ARTICLE_LIMIT+1
       });
 
       it('should pass skip and top parameters', async () => {
@@ -286,7 +286,7 @@ describe('manageArticles tool', () => {
 
         await handler(input);
 
-        expect(listArticlesMock).toHaveBeenCalledWith(20, 50);
+        expect(listArticlesMock).toHaveBeenCalledWith(20, 51); // top+1 for hasMore detection
       });
     });
 
@@ -758,10 +758,10 @@ describe('manageArticles tool', () => {
 
       const result = await handler(input);
 
-      // list returns { articles, count, note, pagination } — not raw array
+      // list returns { articles, returned, hasMore, pagination, note } — not raw array
       expect(result.articles).toEqual(mockArticles);
       expect(result.articles).toHaveLength(2);
-      expect(result.count).toBe(2);
+      expect(result.returned).toBe(2);
     });
 
     it('should return single article from getArticle', async () => {

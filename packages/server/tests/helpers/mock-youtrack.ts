@@ -377,6 +377,19 @@ export function mockYouTrackAPI() {
         }
       }
       
+      // Tags endpoint
+      else if (path.startsWith('/api/tags')) {
+        responseBody = [
+          { id: 'tag-1', name: 'documentation' },
+          { id: 'tag-2', name: 'api' },
+          { id: 'tag-3', name: 'tutorial' },
+          { id: 'tag-4', name: 'guide' },
+          { id: 'tag-5', name: 'reference' },
+          { id: 'tag-6', name: 'troubleshooting' },
+          { id: 'tag-7', name: 'endpoints' },
+        ];
+      }
+
       // Default 404 for unknown endpoints
       else {
         statusCode = 404;

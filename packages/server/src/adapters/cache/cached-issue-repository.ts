@@ -18,8 +18,8 @@
  *   );
  */
 
-import { IIssueRepository, BulkUpdateInput } from "../../ports/issue-repository.js";
-import { YouTrackIssue } from "../../youtrack/types.js";
+import { IIssueRepository, BulkUpdateInput, BulkUpdateOptions, BulkUpdateResult, LinkDirection } from "../../ports/issue-repository.js";
+import { YouTrackIssue, Attachment, IssueFieldsInput } from "../../youtrack/types.js";
 import { IMetadataCache } from "../../cache/metadata-cache.js";
 
 export class CachedIssueRepository implements IIssueRepository {
@@ -98,14 +98,14 @@ export class CachedIssueRepository implements IIssueRepository {
   async create(
     projectKey: string,
     summary: string,
-    fields?: Record<string, unknown>
+    fields?: IssueFieldsInput
   ): Promise<YouTrackIssue> {
     return this.inner.create(projectKey, summary, fields);
   }
 
   async update(
     id: string,
-    fields: Record<string, unknown>
+    fields: IssueFieldsInput
   ): Promise<YouTrackIssue> {
     // Invalidate the point-lookup for this issue so the next get() is fresh.
     this.cache.invalidate(`issue:get:${id}`);
@@ -117,11 +117,36 @@ export class CachedIssueRepository implements IIssueRepository {
     return this.inner.delete(id);
   }
 
-  async bulkUpdate(updates: BulkUpdateInput[]): Promise<YouTrackIssue[]> {
-    // Invalidate point-lookups for every updated issue.
-    for (const u of updates) {
-      this.cache.invalidate(`issue:get:${u.id}`);
-    }
-    return this.inner.bulkUpdate(updates);
+  async bulkUpdate(input: BulkUpdateInput, options?: BulkUpdateOptions): Promise<BulkUpdateResult> {
+    return this.inner.bulkUpdate(input, options);
+  }
+
+  // ── Workflow / link / attachment (pass-through) ──────────────────────────
+
+  async moveToState(id: string, stateName: string): Promise<YouTrackIssue> {
+    this.cache.invalidate(`issue:get:${id}`);
+    return this.inner.moveToState(id, stateName);
+  }
+
+  async assign(id: string, login: string): Promise<YouTrackIssue> {
+    this.cache.invalidate(`issue:get:${id}`);
+    return this.inner.assign(id, login);
+  }
+
+  async unassign(id: string): Promise<YouTrackIssue> {
+    this.cache.invalidate(`issue:get:${id}`);
+    return this.inner.unassign(id);
+  }
+
+  async createLink(fromId: string, toId: string, linkType: string, direction: LinkDirection = "outward"): Promise<void> {
+    return this.inner.createLink(fromId, toId, linkType, direction);
+  }
+
+  async validateIds(ids: string[]): Promise<{ valid: string[]; invalid: string[] }> {
+    return this.inner.validateIds(ids);
+  }
+
+  async getAttachments(id: string): Promise<Attachment[]> {
+    return this.inner.getAttachments(id);
   }
 }

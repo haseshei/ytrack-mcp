@@ -1,22 +1,28 @@
 // Core YouTrack API client with consistent patterns
 
 import { request } from "undici";
-import { YouTrackConfig, ApiResponse, YouTrackIssue, YouTrackArticle, CustomField } from "./types.js";
+import { YouTrackConfig, YouTrackIssue, YouTrackArticle, CustomField, IssueFieldsInput, PeriodFieldInput } from "./types.js";
 import { MCPError, ErrorType } from "../error-handling.js";
-import { HTTP_STATUS, TIMEOUTS } from "../config/index.js";
+import { HTTP_STATUS, TIMEOUTS, NETWORK } from "../config/index.js";
 import { Logger, createLogger, LogLevel } from "../logging/logger.js";
 import { withRetry } from "./retry.js";
 import { IConnectionPool, PooledConnection } from "./connection-pool.js";
+import { Semaphore } from "./semaphore.js";
+import { CircuitBreaker } from "./circuit-breaker.js";
 
 export class YouTrackClient {
   private config: YouTrackConfig;
   private logger: Logger;
-  private connectionPool?: IConnectionPool;
+  private connectionPool?: IConnectionPool | undefined;
+  private readonly semaphore: Semaphore;
+  private readonly circuit: CircuitBreaker;
 
   constructor(baseUrl: string, token: string, logger?: Logger, connectionPool?: IConnectionPool) {
     this.config = { baseUrl, token };
     this.logger = logger || createLogger('YouTrackClient', LogLevel.INFO);
     this.connectionPool = connectionPool;
+    this.semaphore = new Semaphore(NETWORK.MAX_CONCURRENT_API_REQUESTS);
+    this.circuit = new CircuitBreaker();
 
     if (this.connectionPool) {
       this.logger.info('Connection pool enabled for YouTrack client');
@@ -45,6 +51,35 @@ export class YouTrackClient {
 
   // Internal method that performs the actual HTTP request
   private async makeRequest<T = any>(path: string, options: any = {}): Promise<T> {
+    if (this.circuit.isOpen()) {
+      throw new MCPError(
+        "YouTrack API is temporarily unavailable (circuit open after repeated failures). Retry in a few seconds.",
+        ErrorType.NETWORK_ERROR,
+        {
+          code: "CIRCUIT_OPEN",
+          suggestions: ["Wait a moment and retry", "Check YouTrack server status"],
+        }
+      );
+    }
+
+    await this.semaphore.acquire();
+    try {
+      const result = await this.makeRequestInner<T>(path, options);
+      this.circuit.recordSuccess();
+      return result;
+    } catch (error) {
+      // Only count server / network faults against the circuit, not client errors.
+      if (error instanceof MCPError && error.type !== ErrorType.NETWORK_ERROR && error.type !== ErrorType.YOUTRACK_API_ERROR) {
+        throw error;
+      }
+      this.circuit.recordFailure();
+      throw error;
+    } finally {
+      this.semaphore.release();
+    }
+  }
+
+  private async makeRequestInner<T = any>(path: string, options: any = {}): Promise<T> {
     const url = `${this.config.baseUrl}${path}`;
     const headers = {
       "Authorization": `Bearer ${this.config.token}`,
@@ -342,7 +377,7 @@ export class YouTrackClient {
   }
 
   // Transform custom fields to YouTrack format
-  transformCustomFields(fields: Record<string, any>): CustomField[] {
+  transformCustomFields(fields: IssueFieldsInput): CustomField[] {
     return Object.entries(fields).map(([name, value]) => {
       if (typeof value === "string") {
         // Determine the correct types for this field name
@@ -364,25 +399,35 @@ export class YouTrackClient {
           $type: "SimpleIssueCustomField"
         };
       }
-      if (value && value.name) {
-        // Use the provided $type or determine based on field name
-        const valueType = value.$type || this.getFieldValueType(name);
-        const fieldType = this.getFieldType(name, valueType);
-        
-        return { 
-          name, 
-          value: { name: value.name, $type: valueType },
-          $type: fieldType
-        };
+      if (Array.isArray(value)) {
+        // Multi-valued field (e.g. Tags) — pass array through
+        return { name, value, $type: "MultiEnumIssueCustomField" };
       }
-      if (value && value.login) {
-        return { 
-          name, 
+      if ('login' in value) {
+        // UserFieldInput
+        return {
+          name,
           value: { login: value.login, $type: "User" },
           $type: "SingleUserIssueCustomField"
         };
       }
-      return { name, value, $type: "SimpleIssueCustomField" };
+      if ('minutes' in value) {
+        // PeriodFieldInput (estimation)
+        const periodValue = value as PeriodFieldInput;
+        return {
+          name,
+          value: { minutes: periodValue.minutes, $type: "PeriodValue" },
+          $type: "PeriodIssueCustomField"
+        };
+      }
+      // NamedFieldInput: { name: string, $type?: string }
+      const valueType = value.$type ?? this.getFieldValueType(name);
+      const fieldType = this.getFieldType(name, valueType);
+      return {
+        name,
+        value: { name: value.name, $type: valueType },
+        $type: fieldType
+      };
     });
   }
 
@@ -401,7 +446,7 @@ export class YouTrackClient {
   }
 
   // Determine the correct field type based on value type
-  private getFieldType(fieldName: string, valueType: string): string {
+  private getFieldType(_fieldName: string, valueType: string): string {
     if (valueType === 'User') {
       return 'SingleUserIssueCustomField';
     }

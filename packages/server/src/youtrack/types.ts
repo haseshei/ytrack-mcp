@@ -44,9 +44,35 @@ export interface IssueLink {
 
 export interface CustomField {
   name: string;
-  value: any;
+  value: unknown;
   $type: string;
 }
+
+// Typed value shapes for custom field inputs (what callers provide)
+export interface NamedFieldInput {
+  name: string;
+  $type?: string | undefined;
+}
+
+export interface UserFieldInput {
+  login: string;
+}
+
+export interface PeriodFieldInput {
+  minutes: number;
+  $type?: string | undefined;
+}
+
+// NamedFieldInput[] covers multi-valued enum fields such as Tags
+export type CustomFieldInputValue =
+  | string
+  | NamedFieldInput
+  | UserFieldInput
+  | PeriodFieldInput
+  | NamedFieldInput[];
+
+// Map of field name → input value; used by createIssue, updateIssue, and bulk updates
+export type IssueFieldsInput = Record<string, CustomFieldInputValue>;
 
 export interface User {
   login: string;
@@ -156,15 +182,15 @@ export interface YouTrackArticle {
  * Article creation input
  */
 export interface ArticleCreateInput {
-  projectKey: string;            // Project short name
-  summary: string;               // Article title (required)
-  content?: string;              // Article body (optional)
-  visibility?: {                 // Access control (optional)
-    permittedGroups?: string[];
-    permittedUsers?: string[];
-  };
-  tags?: string[];               // Article tags (optional)
-  parentArticleId?: string;      // Parent article ID (optional, for hierarchy)
+  projectKey: string;
+  summary: string;
+  content?: string | undefined;
+  visibility?: {
+    permittedGroups?: string[] | undefined;
+    permittedUsers?: string[] | undefined;
+  } | undefined;
+  tags?: string[] | undefined;
+  parentArticleId?: string | undefined;
 }
 
 /**
@@ -184,13 +210,13 @@ export interface ArticleUpdateInput {
 // Bulk update types
 export interface UniformBulkUpdate {
   issueIds: string[];
-  fields: Record<string, any>;
+  fields: IssueFieldsInput;
 }
 
 export interface PerIssueBulkUpdate {
   updates: Array<{
     issueId: string;
-    fields: Record<string, any>;
+    fields: IssueFieldsInput;
   }>;
 }
 
@@ -239,7 +265,7 @@ export interface ToolDefinition {
   name: string;
   description: string;
   category: string;
-  dangerous?: boolean;
+  dangerous?: boolean | undefined;
   params: Record<string, ToolParam>;
   handler: (...args: any[]) => Promise<any>;
 }

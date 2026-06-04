@@ -1,7 +1,5 @@
 // Transport layer interfaces for multi-transport MCP server architecture
 
-import { MCPToolResponse } from "../mcp-response.js";
-
 // Base transport interface that all transports must implement
 export interface Transport {
   readonly name: string;
@@ -180,7 +178,7 @@ export enum TransportErrorType {
 export class TransportError extends Error {
   public readonly type: TransportErrorType;
   public readonly transportName: string;
-  public readonly connectionId?: string;
+  public readonly connectionId?: string | undefined;
   
   constructor(
     message: string,
@@ -192,6 +190,6 @@ export class TransportError extends Error {
     this.name = "TransportError";
     this.type = type;
     this.transportName = transportName;
-    this.connectionId = connectionId || undefined;
+    this.connectionId = connectionId ?? undefined;
   }
 }

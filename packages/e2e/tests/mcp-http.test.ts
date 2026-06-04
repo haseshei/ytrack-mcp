@@ -122,9 +122,9 @@ describe.skipIf(skip)('MCP HTTP transport (e2e)', () => {
     expect(createResp.error).toBeUndefined();
     expect(createResp.result.isError).toBeFalsy();
 
-    // Response text: "Issue <PROJECT-N>: <summary> (<state>)"
+    // Response text: "<PROJECT-N>: <summary>"
     const createText = createResp.result.content[0].text as string;
-    const idMatch = createText.match(/Issue ([\w]+-\d+):/);
+    const idMatch = createText.match(/([\w]+-\d+):/);
     expect(idMatch, `Could not extract issue ID from: "${createText}"`).toBeTruthy();
     const issueId = idMatch![1];
 

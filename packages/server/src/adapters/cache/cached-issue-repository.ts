@@ -19,7 +19,7 @@
  */
 
 import { IIssueRepository, BulkUpdateInput, BulkUpdateOptions, BulkUpdateResult, LinkDirection } from "../../ports/issue-repository.js";
-import { YouTrackIssue, Attachment, IssueFieldsInput } from "../../youtrack/types.js";
+import { YouTrackIssue, Attachment, IssueFieldsInput, IssueActivity } from "../../youtrack/types.js";
 import { IMetadataCache } from "../../cache/metadata-cache.js";
 
 export class CachedIssueRepository implements IIssueRepository {
@@ -148,5 +148,9 @@ export class CachedIssueRepository implements IIssueRepository {
 
   async getAttachments(id: string): Promise<Attachment[]> {
     return this.inner.getAttachments(id);
+  }
+
+  async getHistory(id: string, top?: number): Promise<IssueActivity[]> {
+    return this.inner.getHistory(id, top);
   }
 }

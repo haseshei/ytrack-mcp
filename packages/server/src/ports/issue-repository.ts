@@ -5,7 +5,7 @@
  * YouTrack implementation. Concrete adapters live in src/adapters/youtrack/.
  */
 
-import { YouTrackIssue, Attachment, BulkUpdateInput, BulkUpdateResult, IssueFieldsInput } from "../youtrack/types.js";
+import { YouTrackIssue, Attachment, BulkUpdateInput, BulkUpdateResult, IssueFieldsInput, IssueActivity } from "../youtrack/types.js";
 
 export { BulkUpdateInput, BulkUpdateResult };
 
@@ -38,6 +38,9 @@ export interface IIssueRepository {
 
   // Attachments
   getAttachments(id: string): Promise<Attachment[]>;
+
+  // History / activity stream
+  getHistory(id: string, top?: number): Promise<IssueActivity[]>;
 
   // Convenience queries
   getRecent(top?: number, days?: number): Promise<YouTrackIssue[]>;

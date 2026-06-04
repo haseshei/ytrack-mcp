@@ -207,6 +207,16 @@ export interface ArticleUpdateInput {
   parentArticleId?: string | null; // New parent article ID (null to make top-level)
 }
 
+export interface IssueActivity {
+  id: string;
+  timestamp: number;
+  author?: { login: string; fullName?: string };
+  field?: { id: string; name: string };
+  added: unknown;
+  removed: unknown;
+  category?: { id: string };
+}
+
 // Bulk update types
 export interface UniformBulkUpdate {
   issueIds: string[];

@@ -25,3 +25,14 @@ jobs:
 
       - name: Test
         run: npm test -w ytrack-mcp
+
+      - name: Coverage
+        run: npm run test:coverage -w ytrack-mcp
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: packages/server/coverage/
+          retention-days: 14

@@ -146,6 +146,10 @@ export class CachedIssueRepository implements IIssueRepository {
     return this.inner.validateIds(ids);
   }
 
+  async applyCommand(params: { issueId: string; command: string; silent?: boolean; comment?: string }): Promise<void> {
+    return this.inner.applyCommand(params);
+  }
+
   async getAttachments(id: string): Promise<Attachment[]> {
     return this.inner.getAttachments(id);
   }

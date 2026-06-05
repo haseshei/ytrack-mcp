@@ -40,6 +40,7 @@ import {
   validateIssueIds,
 } from "../../youtrack/issue-links.js";
 import { getAttachments } from "../../youtrack/attachments.js";
+import { applyCommand } from "../../youtrack/commands.js";
 
 export class YouTrackIssueRepository implements IIssueRepository {
   async search(query?: string, top?: number): Promise<YouTrackIssue[]> {
@@ -140,6 +141,10 @@ export class YouTrackIssueRepository implements IIssueRepository {
 
   async validateIds(ids: string[]): Promise<{ valid: string[]; invalid: string[] }> {
     return validateIssueIds(ids);
+  }
+
+  async applyCommand(params: { issueId: string; command: string; silent?: boolean; comment?: string }): Promise<void> {
+    return applyCommand(params);
   }
 
   async getAttachments(id: string): Promise<Attachment[]> {

@@ -516,9 +516,9 @@ async function getProjectWorkflowStates(projectId: string): Promise<any[]> {
 async function getProjectAgileBoards(projectId: string): Promise<any[]> {
   try {
     const result = await client().request(
-      `/api/agiles?fields=id,name,projects(shortName)&query=project:${projectId}`
+      `/api/agiles?fields=id,name,projects(shortName)&$top=50`
     );
-    return result.filter((board: any) => 
+    return result.filter((board: any) =>
       board.projects?.some((p: any) => p.shortName === projectId)
     ) || [];
   } catch (error) {

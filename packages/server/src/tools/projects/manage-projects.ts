@@ -1,7 +1,7 @@
 /**
  * manageProjects — consolidated project tool.
  *
- * Actions: list · get · create · assessCapabilities · getFieldValues · currentUser · userSearch · checkPermissions · savedSearches
+ * Actions: list · get · create · assessCapabilities · getFieldValues · currentUser · userSearch · checkPermissions · savedSearches · listBoards · getSprint · sprintIssues
  *
  * Each action is implemented as a class in ./actions/. This file owns only
  * the MCP parameter schema and the single-line dispatch table.
@@ -19,6 +19,9 @@ import { CurrentUserAction } from "./actions/current-user-action.js";
 import { UserSearchAction } from "./actions/user-search-action.js";
 import { CheckPermissionsAction } from "./actions/check-permissions-action.js";
 import { SavedSearchesAction } from "./actions/saved-searches-action.js";
+import { ListBoardsAction } from "./actions/list-boards-action.js";
+import { GetSprintAction } from "./actions/get-sprint-action.js";
+import { SprintIssuesAction } from "./actions/sprint-issues-action.js";
 
 // ── Dispatch table ─────────────────────────────────────────────────────────
 
@@ -32,6 +35,9 @@ const ACTION_HANDLERS = {
   userSearch:         new UserSearchAction(),
   checkPermissions:   new CheckPermissionsAction(),
   savedSearches:      new SavedSearchesAction(),
+  listBoards:         new ListBoardsAction(),
+  getSprint:          new GetSprintAction(),
+  sprintIssues:       new SprintIssuesAction(),
 } as const;
 
 type ProjectAction = keyof typeof ACTION_HANDLERS;
@@ -40,13 +46,13 @@ type ProjectAction = keyof typeof ACTION_HANDLERS;
 
 registerTool(
   "manageProjects",
-  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, 'getFieldValues' to discover valid custom field values for a project (required before using searchIssues queries or bulk commands), 'currentUser' to get details about the currently authenticated user, 'userSearch' to look up YouTrack users by name or login (useful before assigning issues), 'checkPermissions' to verify what roles and permissions are available in a project before attempting writes, or 'savedSearches' to list team-defined named filters/saved queries that can be reused in issue searches.",
+  "Create, retrieve, and list YouTrack projects with Agile template support. Use 'list' to get all projects, 'get' to retrieve detailed project information including states and members, 'create' to set up new projects with Scrum/Kanban templates, 'assessCapabilities' to check project configuration for hierarchy and Agile features, 'getFieldValues' to discover valid custom field values for a project (required before using searchIssues queries or bulk commands), 'currentUser' to get details about the currently authenticated user, 'userSearch' to look up YouTrack users by name or login (useful before assigning issues), 'checkPermissions' to verify what roles and permissions are available in a project before attempting writes, 'savedSearches' to list team-defined named filters/saved queries that can be reused in issue searches, 'listBoards' to list Agile boards (optionally filtered by project), 'getSprint' to get current or named sprint metadata for a board, or 'sprintIssues' to list issues in a sprint.",
   "projects",
   {
     action: {
       type: "string",
-      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities', 'getFieldValues', 'currentUser', 'userSearch', 'checkPermissions', 'savedSearches'",
-      enum: ["list", "get", "create", "assessCapabilities", "getFieldValues", "currentUser", "userSearch", "checkPermissions", "savedSearches"],
+      description: "Action to perform: 'list', 'get', 'create', 'assessCapabilities', 'getFieldValues', 'currentUser', 'userSearch', 'checkPermissions', 'savedSearches', 'listBoards', 'getSprint', 'sprintIssues'",
+      enum: ["list", "get", "create", "assessCapabilities", "getFieldValues", "currentUser", "userSearch", "checkPermissions", "savedSearches", "listBoards", "getSprint", "sprintIssues"],
       required: true
     },
     projectKey: {
@@ -144,6 +150,32 @@ registerTool(
     project: {
       type: "string",
       description: "Project shortName (e.g., 'CI') - required for 'checkPermissions' action",
+      required: false
+    },
+    boardId: {
+      type: "string",
+      description: "Agile board ID (from listBoards) — use with getSprint or sprintIssues",
+      required: false
+    },
+    boardName: {
+      type: "string",
+      description: "Agile board name — alternative to boardId",
+      required: false
+    },
+    sprintId: {
+      type: "string",
+      description: "Sprint ID — use with getSprint or sprintIssues",
+      required: false
+    },
+    sprintName: {
+      type: "string",
+      description: "Sprint name — use 'current' for the active sprint",
+      required: false
+    },
+    skip: {
+      type: "integer",
+      description: "Number of results to skip for pagination (sprintIssues)",
+      minimum: 0,
       required: false
     }
   },

@@ -36,6 +36,9 @@ export interface IIssueRepository {
   createLink(fromId: string, toId: string, linkType: string, direction?: LinkDirection): Promise<void>;
   validateIds(ids: string[]): Promise<{ valid: string[]; invalid: string[] }>;
 
+  // Commands
+  applyCommand(params: { issueId: string; command: string; silent?: boolean; comment?: string }): Promise<void>;
+
   // Attachments
   getAttachments(id: string): Promise<Attachment[]>;
 

@@ -18,6 +18,7 @@ import { LinkIssuesAction } from "./actions/link-issues-action.js";
 import { GetAttachmentsAction } from "./actions/get-attachments-action.js";
 import { DeleteIssueAction } from "./actions/delete-issue-action.js";
 import { GetHistoryAction } from "./actions/get-history-action.js";
+import { ApplyCommandAction } from "./actions/apply-command-action.js";
 
 // ── Dispatch table ─────────────────────────────────────────────────────────
 // Adding a new action: create a class in ./actions/, add one line here.
@@ -31,6 +32,7 @@ const ACTION_HANDLERS = {
   getAttachments: new GetAttachmentsAction(),
   delete:         new DeleteIssueAction(),
   getHistory:     new GetHistoryAction(),
+  command:        new ApplyCommandAction(),
 } as const;
 
 type IssueAction = keyof typeof ACTION_HANDLERS;
@@ -48,14 +50,15 @@ registerTool(
     "  'link'    — create relationship links (Subtask, Depends, Relates, …) between existing issues\n" +
     "  'getAttachments' — retrieve file attachments for an issue\n" +
     "  'delete'  — permanently delete an issue by ID\n" +
-    "  'getHistory' — retrieve the activity stream / change log for an issue (who changed what and when)",
+    "  'getHistory' — retrieve the activity stream / change log for an issue (who changed what and when)\n" +
+    "  'command' — apply a YouTrack command string to an issue (e.g. 'state In Progress priority Critical')",
   "issues",
   {
     action: {
       type: "string",
       description:
-        "Action to perform: 'create', 'get', 'update', 'search', 'link', 'getAttachments', 'delete', 'getHistory'",
-      enum: ["create", "get", "update", "search", "link", "getAttachments", "delete", "getHistory"],
+        "Action to perform: 'create', 'get', 'update', 'search', 'link', 'getAttachments', 'delete', 'getHistory', 'command'",
+      enum: ["create", "get", "update", "search", "link", "getAttachments", "delete", "getHistory", "command"],
       required: true,
     },
 
@@ -107,7 +110,7 @@ registerTool(
     id: {
       type: "string",
       description:
-        "Issue ID (e.g., 'TH-123'). Required for 'get', 'update', 'getAttachments', 'delete', and 'getHistory'.",
+        "Issue ID (e.g., 'TH-123'). Required for 'get', 'update', 'getAttachments', 'delete', 'getHistory', and 'command'.",
       required: false,
     },
 
@@ -148,7 +151,7 @@ registerTool(
     comment: {
       type: "string",
       description:
-        "Optional comment to add when changing state/assignee in 'update' action. Supports markdown.",
+        "Optional comment to add when changing state/assignee in 'update' action, or to attach alongside a 'command' action. Supports markdown.",
       required: false,
     },
 
@@ -246,6 +249,26 @@ registerTool(
       default: 20,
       minimum: 1,
       maximum: 100,
+      required: false,
+    },
+
+    // ── command ───────────────────────────────────────────────────────────
+    command: {
+      type: "string",
+      description:
+        "YouTrack command string to apply to the issue (e.g. 'state In Progress priority Critical'). Used with 'command' action. Multi-word values do not need braces in command syntax.",
+      required: false,
+    },
+    silent: {
+      type: "boolean",
+      description:
+        "Suppress notifications when applying a command ('command' action only). Defaults to false.",
+      required: false,
+    },
+    skipValidation: {
+      type: "boolean",
+      description:
+        "Skip pre-flight validation of the command string via /api/commands/assist ('command' action only). Defaults to false.",
       required: false,
     },
 

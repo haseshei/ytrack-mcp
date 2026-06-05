@@ -15,14 +15,6 @@ export default defineConfig({
       'node_modules/**',
       'dist/**',
       'tests/e2e/**',
-      // These integration test files have pre-existing failures unrelated to the current
-      // work — they were excluded from the original vitest config.  Fix them and remove
-      // from this list when ready.
-      'tests/integration/http-transport.test.ts',
-      'tests/integration/mcp-protocol.test.ts',
-      'tests/integration/response-format.test.ts',
-      'tests/integration/stdio-transport.test.ts',
-      'tests/integration/transport.test.ts',
     ],
     testTimeout: 30000,
     hookTimeout: 30000,
